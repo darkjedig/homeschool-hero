@@ -1,8 +1,10 @@
+import { markTest } from "./lib/assessment";
 import { query, mutation, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { requireParent } from "./authHelpers";
+import { loadCompletion } from "./lib/completion";
+import { householdStudentUserId, requireParent } from "./authHelpers";
 import { ensureActivityDay } from "./lib/activityDays";
 import type { Id } from "./_generated/dataModel";
 
@@ -47,7 +49,9 @@ export const getCurrent = query({
     const qDocs = await Promise.all(
       fq.questionIds.slice(0, QUESTIONS_PER_FRIDAY).map((id) => ctx.db.get(id)),
     );
-    const questions = qDocs.filter((q): q is NonNullable<typeof q> => q !== null);
+    const questions = qDocs.filter(
+      (q): q is NonNullable<typeof q> => q !== null,
+    );
 
     // Attach subjectId per question (via its quiz) for strong/weak analysis.
     const quizSubject = new Map<string, string>();
@@ -69,12 +73,11 @@ export const getCurrent = query({
 
 /**
  * Generate this week's Friday Challenge (idempotent). Samples questions from
- * lessons completed in the prior week; falls back to any published-lesson
- * questions so the challenge works as soon as the parent publishes content.
+ * lessons completed in the prior week; fills gaps from earlier completed work.
  */
 export const generateForWeek = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<Id<"fridayQuizzes">> => {
+  args: { refreshUnused: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<Id<"fridayQuizzes">> => {
     const now = Date.now();
     const start = weekStart(now);
     const end = weekEnd(start);
@@ -84,24 +87,28 @@ export const generateForWeek = internalMutation({
       .query("fridayQuizzes")
       .withIndex("by_week", (q) => q.eq("weekStartDate", String(start)))
       .unique();
-    if (existing) return existing._id;
+    if (existing?.questionIds.length) {
+      if (!args.refreshUnused) return existing._id;
+      const taken = await ctx.db
+        .query("quizAttempts")
+        .withIndex("by_friday_quiz", (q) => q.eq("fridayQuizId", existing._id))
+        .first();
+      if (taken) return existing._id;
+    }
 
     const priorWeekStart = start - 7 * 24 * 3600 * 1000;
 
     // Lessons completed in the prior week.
-    const recentProgress = await ctx.db
-      .query("videoProgress")
-      .withIndex("by_user")
-      .filter((q) =>
-        q.and(
-          q.gte(q.field("updatedAt"), priorWeekStart),
-          q.lt(q.field("updatedAt"), start),
-        ),
-      )
-      .take(200);
-    const recentLessonIds = new Set(
-      recentProgress.filter((p) => p.completed).map((p) => p.lessonId),
-    );
+    const student = await householdStudentUserId(ctx);
+    const activity = student
+      ? [...(await loadCompletion(ctx, student)).byLesson.values()]
+      : [];
+    const studied = activity
+      .filter((r) => r.completed)
+      .sort((a, b) => b.lastAt - a.lastAt);
+    const recentLessonIds = studied
+      .filter((r) => r.lastAt >= priorWeekStart && r.lastAt < start)
+      .map((r) => r.lessonId);
 
     const candidateIds = new Set<string>();
     const subjectsIncluded = new Set<string>();
@@ -109,7 +116,7 @@ export const generateForWeek = internalMutation({
     const collectFromLesson = async (lessonId: Id<"lessons">) => {
       const lesson = await ctx.db.get(lessonId);
       if (!lesson || lesson.status !== "published") return;
-      if (lesson.subjectId) subjectsIncluded.add(lesson.subjectId);
+
       const quiz = await ctx.db
         .query("quizzes")
         .withIndex("by_lesson", (q) => q.eq("lessonId", lessonId))
@@ -120,21 +127,20 @@ export const generateForWeek = internalMutation({
         .query("quizQuestions")
         .withIndex("by_quiz_and_order", (q) => q.eq("quizId", quiz._id))
         .take(20);
-      for (const qdoc of qs) candidateIds.add(qdoc._id);
+      for (const qdoc of qs)
+        if (qdoc.options.includes(qdoc.correctAnswer))
+          candidateIds.add(qdoc._id);
+      if (qs.length) subjectsIncluded.add(lesson.subjectId);
     };
 
-    for (const lid of recentLessonIds) await collectFromLesson(lid);
+    for (const lid of recentLessonIds.slice(0, 50))
+      await collectFromLesson(lid);
 
-    // Fallback: pull from all published lessons if the prior week was thin.
-    if (candidateIds.size < QUESTIONS_PER_FRIDAY) {
-      const published = await ctx.db
-        .query("lessons")
-        .withIndex("by_status", (q) => q.eq("status", "published"))
-        .take(50);
-      for (const l of published) {
-        if (candidateIds.size >= 40) break;
-        await collectFromLesson(l._id);
-      }
+    // Fill short weeks with spaced retrieval from previously studied lessons.
+    for (const row of studied.slice(0, 75)) {
+      if (candidateIds.size >= QUESTIONS_PER_FRIDAY) break;
+      if (!recentLessonIds.includes(row.lessonId))
+        await collectFromLesson(row.lessonId);
     }
 
     const shuffled = seededShuffle([...candidateIds], start).slice(
@@ -147,15 +153,21 @@ export const generateForWeek = internalMutation({
       day: "numeric",
     });
 
-    return await ctx.db.insert("fridayQuizzes", {
+    const challenge = {
       weekStartDate: String(start),
       weekEndDate: String(end),
       title: `Friday Challenge — week of ${titleDate}`,
       questionIds: shuffled as Id<"quizQuestions">[],
       subjectsIncluded: [...subjectsIncluded] as Id<"subjects">[],
       doublePoints: true,
-      status: shuffled.length > 0 ? "active" : "scheduled",
-    });
+      status:
+        shuffled.length > 0 ? ("active" as const) : ("scheduled" as const),
+    };
+    if (existing) {
+      await ctx.db.patch(existing._id, challenge);
+      return existing._id;
+    }
+    return await ctx.db.insert("fridayQuizzes", challenge);
   },
 });
 
@@ -168,7 +180,12 @@ export const generateCurrentWeek = mutation({
   },
 });
 
-type AwardedBadge = { key: string; title: string; icon: string; pointsBonus: number };
+type AwardedBadge = {
+  key: string;
+  title: string;
+  icon: string;
+  pointsBonus: number;
+};
 
 /** Submit a Friday challenge attempt and award DOUBLE points. Auth required. */
 export const submitFriday = mutation({
@@ -198,9 +215,16 @@ export const submitFriday = mutation({
     const fq = await ctx.db.get(args.fridayQuizId);
     if (!fq) throw new Error("Friday challenge not found");
 
-    const correct = args.answers.filter((a) => a.correct).length;
-    const total = args.answers.length;
-    const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
+    if (fq.status !== "active")
+      throw new Error("This challenge is not active.");
+    const docs = await Promise.all(
+      fq.questionIds.slice(0, QUESTIONS_PER_FRIDAY).map((id) => ctx.db.get(id)),
+    );
+    const questions = docs.filter((q) => q !== null);
+    const { answers, correct, total, percentage } = markTest(
+      questions,
+      args.answers,
+    );
     // Base 20 pts per correct, doubled for Friday.
     const basePoints = correct * 20;
     const pointsEarned = fq.doublePoints ? basePoints * 2 : basePoints;
@@ -214,7 +238,7 @@ export const submitFriday = mutation({
       percentage,
       pointsEarned,
       completedAt: Date.now(),
-      answers: args.answers,
+      answers,
     });
 
     if (pointsEarned > 0) {

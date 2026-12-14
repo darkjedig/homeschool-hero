@@ -64,19 +64,19 @@ export async function loadCompletion(
     ctx.db
       .query("videoProgress")
       .withIndex("by_user", (q) => q.eq("userId", userId))
-      .take(500),
+      .take(1500),
     ctx.db
       .query("quizAttempts")
       .withIndex("by_user", (q) => q.eq("userId", userId))
-      .take(500),
+      .take(1500),
     ctx.db
       .query("interactiveResults")
       .withIndex("by_user", (q) => q.eq("userId", userId))
-      .take(500),
+      .take(1500),
     ctx.db
       .query("lessonCompletions")
       .withIndex("by_user", (q) => q.eq("userId", userId))
-      .take(500),
+      .take(1500),
   ]);
 
   const byLesson = new Map<Id<"lessons">, LessonActivity>();

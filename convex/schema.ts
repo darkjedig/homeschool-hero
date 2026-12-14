@@ -181,6 +181,15 @@ export default defineSchema({
     order: v.number(),
   }).index("by_quiz_and_order", ["quizId", "order"]),
 
+  spellingAttempts: defineTable({
+    userId: v.id("users"),
+    pack: v.number(),
+    answers: v.array(v.string()),
+    score: v.number(),
+    total: v.number(),
+    completedAt: v.number(),
+  }).index("by_user_and_completedAt", ["userId","completedAt"]),
+
   quizAttempts: defineTable({
     userId: v.id("users"),
     quizId: v.optional(v.id("quizzes")),
@@ -202,6 +211,7 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_quiz", ["quizId"])
     .index("by_friday_quiz", ["fridayQuizId"])
+    .index("by_user_and_completedAt", ["userId", "completedAt"])
     .index("by_user_and_quiz", ["userId", "quizId"]),
 
   fridayQuizzes: defineTable({
@@ -254,6 +264,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_user", ["userId"])
+    .index("by_user_and_createdAt", ["userId", "createdAt"])
     .index("by_lesson", ["lessonId"])
     .index("by_user_and_lesson", ["userId", "lessonId"])
     .index("by_created_at", ["createdAt"]),

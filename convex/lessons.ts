@@ -83,7 +83,7 @@ export const listAll = query({
     const published = await ctx.db
       .query("lessons")
       .withIndex("by_status", (q) => q.eq("status", "published"))
-      .take(400);
+      .take(1000);
     const drafts = await ctx.db
       .query("lessons")
       .withIndex("by_status", (q) => q.eq("status", "draft"))
@@ -218,11 +218,11 @@ export const listAllWithSubject = query({
   args: {},
   handler: async (ctx) => {
     await requireParent(ctx);
-    const lessons = await ctx.db.query("lessons").withIndex("by_status").take(400);
+    const lessons = await ctx.db.query("lessons").withIndex("by_status").take(1000);
     const subjectIds = [...new Set(lessons.map((l) => l.subjectId))];
     const [subjectResults, topics] = await Promise.all([
       Promise.all(subjectIds.map((id) => ctx.db.get(id))),
-      ctx.db.query("topics").take(500),
+      ctx.db.query("topics").take(1500),
     ]);
     const subjectById = new Map(subjectResults.map((s) => (s ? [s._id, s] : [null, null])));
     const topicById = new Map(topics.map((t) => [t._id, t]));

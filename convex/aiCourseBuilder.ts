@@ -1,13 +1,23 @@
+import { validateLesson, validateCourse } from "../lib/draft-checks";
+import videos from "../lib/winter-videos.json";
 import { action } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { internal, api } from "./_generated/api";
 import { v } from "convex/values";
+
+function videoFor(title: string) {
+  const v = videos.find(
+    (v) => v.lesson.toLowerCase() === title.trim().toLowerCase(),
+  );
+  return v ? "https://www.youtube.com/watch?v=" + v.id : "";
+}
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 /** Shared instructions for the rich `content` block array (used by lessons +
  *  courses). The model returns ONE content array that already includes the
  *  interactive block as its final element, so we can store it verbatim. */
-const CONTENT_INSTRUCTIONS = `Each lesson must include a "content" array of structured teaching blocks, in this order:
+const CONTENT_INSTRUCTIONS = `Write in British English. Start with one observable goal, explain a common misconception, then ask the learner to make a prediction and test it. Give a safe, concrete 3-minute task using ordinary objects or pencil and paper. End with a stretch question. Use exactly five distinct MCQs per lesson with plausible distractors, varied answer positions, a worked explanation and at least two novel application questions. Keep warm-up and graded questions different. No invented URLs. Leave videoUrl empty.
+Each lesson must include a "content" array of structured teaching blocks, in this order:
 1. {"type":"heading","text":"a short section heading"}
 2. one or two {"type":"text","text":"2-4 sentence teaching paragraph a child can read"}
 3. {"type":"example","text":"a worked example showing the idea in action"}
@@ -26,7 +36,7 @@ Return ONLY valid JSON (no markdown, no commentary) with this exact shape:
 {
   "subject": { "name": string, "description": string, "icon": string (a Lucide icon name like "Globe", "FlaskConical", "Calculator"), "color": string (hex like "#22c55e") },
   "topics": [ { "name": string, "description": string, "difficultyLevel": "beginner"|"intermediate"|"advanced" } ],
-  "lessons": [ { "topicIndex": number (0-based index into topics), "title": string, "notes": string (2-4 sentence summary), "content": [ ...rich blocks as described below... ], "videoUrl": string (a YouTube search URL, https://www.youtube.com/results?search_query=...), "difficultyLevel": "beginner"|"intermediate"|"advanced", "pointsAwarded": number (50-150), "quizQuestions": [ { "questionText": string, "questionType": "mcq", "options": [4 strings], "correctAnswer": string (must match one option exactly), "explanation": string } ] } ]
+  "lessons": [ { "topicIndex": number (0-based index into topics), "title": string, "notes": string (2-4 sentence summary), "content": [ ...rich blocks as described below... ], "videoUrl": "", "difficultyLevel": "beginner"|"intermediate"|"advanced", "pointsAwarded": number (50-150), "quizQuestions": [ { "questionText": string, "questionType": "mcq", "options": [4 strings], "correctAnswer": string (must match one option exactly), "explanation": string } ] } ]
 }
 Rules: 3-5 topics; 1-2 lessons per topic; exactly 4 options per question; correctAnswer must be one of the options; age-appropriate, encouraging tone.
 
@@ -37,7 +47,7 @@ Return ONLY valid JSON (no markdown, no commentary) with this exact shape:
 {
   "title": string,
   "content": [ ...rich blocks as described below... ],
-  "videoUrl": string (a YouTube search URL, https://www.youtube.com/results?search_query=...),
+  "videoUrl": "",
   "quizQuestions": [ { "questionText": string, "questionType": "mcq", "options": [4 strings], "correctAnswer": string (must match one option exactly), "explanation": string } ]
 }
 Rules: 4-6 quiz questions; exactly 4 options each; correctAnswer must be one of the options; age-appropriate, encouraging tone.
@@ -52,6 +62,7 @@ async function callOpenRouter(
 ): Promise<string> {
   const res = await fetch(OPENROUTER_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(85000),
     headers: {
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
@@ -83,7 +94,10 @@ function parseJson<T>(raw: string): T {
   let s = raw.trim();
   // Strip markdown code fences if the model added them despite instructions.
   if (s.startsWith("```")) {
-    s = s.replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+    s = s
+      .replace(/^```(?:json)?/i, "")
+      .replace(/```$/i, "")
+      .trim();
   }
   return JSON.parse(s) as T;
 }
@@ -100,29 +114,57 @@ type ContentBlockInput = {
   data?: { key: string; value: string }[];
 };
 
-const VALID_TYPES = new Set(["heading", "text", "example", "keyPoints", "video", "interactive"]);
-const VALID_VARIANTS = new Set(["reveal", "flashcards", "ordering", "timeline"]);
+const VALID_TYPES = new Set([
+  "heading",
+  "text",
+  "example",
+  "keyPoints",
+  "video",
+  "interactive",
+]);
+const VALID_VARIANTS = new Set([
+  "reveal",
+  "flashcards",
+  "ordering",
+  "timeline",
+]);
 
 /**
  * Defensive cleanup of model-generated content blocks. Drops anything that
  * doesn't match the schema so a single bad block can't fail the whole mutation.
  * Also guarantees interactive blocks carry a valid variant + data array.
  */
-function sanitizeContent(blocks: ContentBlockInput[] | undefined): ContentBlockInput[] {
+function sanitizeContent(
+  blocks: ContentBlockInput[] | undefined,
+): ContentBlockInput[] {
   if (!Array.isArray(blocks)) return [];
   const out: ContentBlockInput[] = [];
   for (const b of blocks) {
-    if (!b || typeof b !== "object" || !VALID_TYPES.has(b.type)) continue;
-    const clean: ContentBlockInput = { type: b.type as ContentBlockInput["type"] };
+    if (
+      !b ||
+      typeof b !== "object" ||
+      b.type === "video" ||
+      !VALID_TYPES.has(b.type)
+    )
+      continue;
+    const clean: ContentBlockInput = {
+      type: b.type as ContentBlockInput["type"],
+    };
     if (typeof b.text === "string") clean.text = b.text;
-    if (Array.isArray(b.items)) clean.items = b.items.filter((x) => typeof x === "string");
+    if (Array.isArray(b.items))
+      clean.items = b.items.filter((x) => typeof x === "string");
     if (typeof b.url === "string") clean.url = b.url;
     if (typeof b.caption === "string") clean.caption = b.caption;
     if (b.type === "interactive") {
-      const variant = VALID_VARIANTS.has(b.variant as string) ? (b.variant as ContentBlockInput["variant"]) : "reveal";
+      const variant = VALID_VARIANTS.has(b.variant as string)
+        ? (b.variant as ContentBlockInput["variant"])
+        : "reveal";
       const data = Array.isArray(b.data)
         ? b.data
-            .filter((d) => d && typeof d.key === "string" && typeof d.value === "string")
+            .filter(
+              (d) =>
+                d && typeof d.key === "string" && typeof d.value === "string",
+            )
             .map((d) => ({ key: d.key, value: d.value }))
         : [];
       if (data.length === 0) continue; // an interactive with no data is useless
@@ -135,11 +177,17 @@ function sanitizeContent(blocks: ContentBlockInput[] | undefined): ContentBlockI
 }
 
 /** Build a plain-text lesson-notes fallback from the content blocks. */
-function notesFromContent(blocks: ContentBlockInput[] | undefined, title: string): string {
+function notesFromContent(
+  blocks: ContentBlockInput[] | undefined,
+  title: string,
+): string {
   if (!Array.isArray(blocks) || blocks.length === 0) return title;
   const parts: string[] = [];
   for (const b of blocks) {
-    if ((b.type === "text" || b.type === "example") && typeof b.text === "string") {
+    if (
+      (b.type === "text" || b.type === "example") &&
+      typeof b.text === "string"
+    ) {
       parts.push(b.text);
     } else if (b.type === "keyPoints" && Array.isArray(b.items)) {
       parts.push(b.items.map((i) => `• ${i}`).join("\n"));
@@ -156,7 +204,18 @@ export const generate = action({
     prompt: v.string(),
   },
   handler: async (ctx, args): Promise<void> => {
+    await ctx.runQuery(internal.teacherAuth.assertParent, {});
     const cfg = await ctx.runQuery(internal.settings.getAiConfigInternal, {});
+    const draft =
+      args.type === "course"
+        ? await ctx.runQuery(api.aiDrafts.getCourseDraft, {
+            draftId: args.draftId as never,
+          })
+        : await ctx.runQuery(api.aiDrafts.getLessonDraft, {
+            draftId: args.draftId as never,
+          });
+    if (!draft || draft.status !== "generating" || args.prompt !== draft.prompt)
+      throw new Error("Draft is not available for generation.");
     const model = cfg.model;
 
     if (!cfg.key) {
@@ -181,10 +240,24 @@ export const generate = action({
 
     try {
       if (args.type === "course") {
-        const raw = await callOpenRouter(cfg.key, model, COURSE_SCHEMA, args.prompt);
+        const raw = await callOpenRouter(
+          cfg.key,
+          model,
+          COURSE_SCHEMA,
+          args.prompt,
+        );
         const parsed = parseJson<{
-          subject: { name: string; description: string; icon: string; color: string };
-          topics: { name: string; description: string; difficultyLevel: "beginner" | "intermediate" | "advanced" }[];
+          subject: {
+            name: string;
+            description: string;
+            icon: string;
+            color: string;
+          };
+          topics: {
+            name: string;
+            description: string;
+            difficultyLevel: "beginner" | "intermediate" | "advanced";
+          }[];
           lessons: {
             topicIndex: number;
             title: string;
@@ -202,6 +275,11 @@ export const generate = action({
             }[];
           }[];
         }>(raw);
+        for (const lesson of parsed.lessons) {
+          lesson.videoUrl = videoFor(lesson.title);
+          lesson.content = sanitizeContent(lesson.content);
+        }
+        validateCourse(parsed.topics, parsed.lessons);
         await ctx.runMutation(internal.aiDrafts.saveCourseResult, {
           draftId: args.draftId as never,
           model,
@@ -220,7 +298,12 @@ export const generate = action({
           })),
         });
       } else {
-        const raw = await callOpenRouter(cfg.key, model, LESSON_SCHEMA, args.prompt);
+        const raw = await callOpenRouter(
+          cfg.key,
+          model,
+          LESSON_SCHEMA,
+          args.prompt,
+        );
         const parsed = parseJson<{
           title: string;
           content?: ContentBlockInput[];
@@ -233,6 +316,9 @@ export const generate = action({
             explanation: string;
           }[];
         }>(raw);
+        parsed.videoUrl = videoFor(parsed.title);
+        parsed.content = sanitizeContent(parsed.content);
+        validateLesson(parsed);
         await ctx.runMutation(internal.aiDrafts.saveLessonResult, {
           draftId: args.draftId as never,
           model,
@@ -272,6 +358,7 @@ export const generate = action({
 export const testConnection = action({
   args: {},
   handler: async (ctx): Promise<{ ok: boolean; message: string }> => {
+    await ctx.runQuery(internal.teacherAuth.assertParent, {});
     const cfg = await ctx.runQuery(internal.settings.getAiConfigInternal, {});
     if (!cfg.key) return { ok: false, message: "No API key set." };
     try {
@@ -291,7 +378,10 @@ export const testConnection = action({
       });
       if (!res.ok) {
         const t = await res.text();
-        return { ok: false, message: `OpenRouter ${res.status}: ${t.slice(0, 150)}` };
+        return {
+          ok: false,
+          message: `OpenRouter ${res.status}: ${t.slice(0, 150)}`,
+        };
       }
       return { ok: true, message: `Connected — model ${cfg.model} responded.` };
     } catch (e) {

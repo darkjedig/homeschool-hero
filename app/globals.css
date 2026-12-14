@@ -281,3 +281,16 @@
 
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 .reduce-motion .student-dashboard > div { opacity: 1 !important; transform: none !important; }
+
+@media print {
+  body:has(.report) :is(.app-sidebar, .fixed, button, .print\:hidden, .report details > :not(summary)) { display:none !important; }
+  body:has(.report), body:has(.report) * { background:white !important; color:#111 !important; box-shadow:none !important; text-shadow:none !important; }
+  body:has(.report) main { padding:0 !important; margin:0 !important; min-height:0 !important; }
+  .report summary { list-style:none; padding:6px; border-bottom:1px solid #ddd; }
+  .report { padding:0; }
+}
+
+@keyframes swing { from {transform:rotate(-12deg)} 50% {transform:rotate(12deg)} to {transform:rotate(-12deg)} }
+@media (prefers-reduced-motion:no-preference) {
+  .pendulum { animation:swing 2s ease-in-out infinite; }
+}

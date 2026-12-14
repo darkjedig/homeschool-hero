@@ -90,7 +90,10 @@ async function enrichVideoProgress(
   rows: Doc<"videoProgress">[],
 ): Promise<EnrichedVideo[]> {
   const out: EnrichedVideo[] = [];
-  const subjectCache = new Map<string, { name: string; color: string } | null>();
+  const subjectCache = new Map<
+    string,
+    { name: string; color: string } | null
+  >();
   for (const row of rows) {
     const lesson = await ctx.db.get(row.lessonId);
     let subjectName: string | null = null;
@@ -130,33 +133,44 @@ export const overview = query({
   handler: async (ctx) => {
     await requireParent(ctx);
     const studentId = await householdStudentUserId(ctx);
-    const [subjects, published, drafts, quizzes, attempts, rewards, redemptions, points] =
-      await Promise.all([
-        ctx.db.query("subjects").withIndex("by_active_order").take(50),
-        ctx.db
-          .query("lessons")
-          .withIndex("by_status", (q) => q.eq("status", "published"))
-          .take(800),
-        ctx.db
-          .query("lessons")
-          .withIndex("by_status", (q) => q.eq("status", "draft"))
-          .take(100),
-        ctx.db.query("quizzes").withIndex("by_type", (q) => q.eq("type", "lesson")).take(400),
-        studentId
-          ? ctx.db
-              .query("quizAttempts")
-              .withIndex("by_user", (q) => q.eq("userId", studentId))
-              .take(500)
-          : Promise.resolve([] as Doc<"quizAttempts">[]),
-        ctx.db.query("rewards").withIndex("by_active").take(100),
-        ctx.db.query("rewardRedemptions").withIndex("by_status").take(200),
-        studentId
-          ? ctx.db
-              .query("pointsLedger")
-              .withIndex("by_user", (q) => q.eq("userId", studentId))
-              .take(1000)
-          : Promise.resolve([] as Doc<"pointsLedger">[]),
-      ]);
+    const [
+      subjects,
+      published,
+      drafts,
+      quizzes,
+      attempts,
+      rewards,
+      redemptions,
+      points,
+    ] = await Promise.all([
+      ctx.db.query("subjects").withIndex("by_active_order").take(50),
+      ctx.db
+        .query("lessons")
+        .withIndex("by_status", (q) => q.eq("status", "published"))
+        .take(800),
+      ctx.db
+        .query("lessons")
+        .withIndex("by_status", (q) => q.eq("status", "draft"))
+        .take(100),
+      ctx.db
+        .query("quizzes")
+        .withIndex("by_type", (q) => q.eq("type", "lesson"))
+        .take(1000),
+      studentId
+        ? ctx.db
+            .query("quizAttempts")
+            .withIndex("by_user", (q) => q.eq("userId", studentId))
+            .take(500)
+        : Promise.resolve([] as Doc<"quizAttempts">[]),
+      ctx.db.query("rewards").withIndex("by_active").take(100),
+      ctx.db.query("rewardRedemptions").withIndex("by_status").take(200),
+      studentId
+        ? ctx.db
+            .query("pointsLedger")
+            .withIndex("by_user", (q) => q.eq("userId", studentId))
+            .take(1000)
+        : Promise.resolve([] as Doc<"pointsLedger">[]),
+    ]);
 
     const publishedCount = published.length;
     const draftCount = drafts.length;
@@ -170,7 +184,10 @@ export const overview = query({
 
     const publishedBySubject = new Map<string, number>();
     for (const l of published) {
-      publishedBySubject.set(l.subjectId, (publishedBySubject.get(l.subjectId) ?? 0) + 1);
+      publishedBySubject.set(
+        l.subjectId,
+        (publishedBySubject.get(l.subjectId) ?? 0) + 1,
+      );
     }
     const lessonsBySubject = subjects.map((s) => ({
       slug: s.slug,
@@ -223,7 +240,10 @@ export const householdPulse = query({
     }
     const recentVideo = await enrichVideoProgress(
       ctx,
-      videoRows.slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12),
+      videoRows
+        .slice()
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 12),
     );
     const videoCompleted = videoRows.filter((v) => v.completed).length;
     const videoSeconds = videoRows.reduce((s, v) => s + v.secondsWatched, 0);
@@ -233,7 +253,10 @@ export const householdPulse = query({
           byLesson: new Map<Id<"lessons">, LessonActivity>(),
           completedIds: new Set<Id<"lessons">>(),
         };
-    const subjects = await ctx.db.query("subjects").withIndex("by_active_order").take(50);
+    const subjects = await ctx.db
+      .query("subjects")
+      .withIndex("by_active_order")
+      .take(50);
     const recentCompleted = [...completion.byLesson.values()]
       .filter((r) => r.completed)
       .sort((a, b) => b.lastAt - a.lastAt)
@@ -322,7 +345,10 @@ function isoPlusDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function computeStreaks(days: Set<string>, now: number): { current: number; best: number } {
+function computeStreaks(
+  days: Set<string>,
+  now: number,
+): { current: number; best: number } {
   if (days.size === 0) return { current: 0, best: 0 };
   const sorted = [...days].sort();
   let best = 1;
@@ -372,51 +398,23 @@ async function loadChrome(
   progressRows: Doc<"videoProgress">[];
   completedLessonIds: Set<Id<"lessons">>;
 }> {
-  const [attempts, progressRows, points, interactives] = await Promise.all([
-    ctx.db.query("quizAttempts").withIndex("by_user", (q) => q.eq("userId", userId)).take(500),
-    ctx.db.query("videoProgress").withIndex("by_user", (q) => q.eq("userId", userId)).take(500),
-    ctx.db.query("pointsLedger").withIndex("by_user", (q) => q.eq("userId", userId)).take(1000),
-    ctx.db.query("interactiveResults").withIndex("by_user", (q) => q.eq("userId", userId)).take(500),
+  const [attempts, progressRows, chrome, completion] = await Promise.all([
+    ctx.db
+      .query("quizAttempts")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(1500),
+    ctx.db
+      .query("videoProgress")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(1000),
+    loadSidebarChrome(ctx, userId, now),
+    loadCompletion(ctx, userId),
   ]);
-  const totalPoints = points.reduce((s, p) => s + p.points, 0);
-  const weekStart = weekStartMs(now);
-  const pointsThisWeek = points
-    .filter((p) => p.createdAt >= weekStart)
-    .reduce((s, p) => s + p.points, 0);
-  const level = Math.floor(totalPoints / XP_PER_LEVEL) + 1;
-  const xpIntoLevel = totalPoints % XP_PER_LEVEL;
-  const levelProgress = Math.round((xpIntoLevel / XP_PER_LEVEL) * 100);
-
-  const activityDays = new Set<string>();
-  for (const p of progressRows) if (p.completed) activityDays.add(localDay(p.updatedAt));
-  for (const a of attempts) activityDays.add(localDay(a.completedAt));
-  for (const i of interactives) if (i.completed) activityDays.add(localDay(i.createdAt));
-  const { current: streak, best: bestStreak } = computeStreaks(activityDays, now);
-
-  const mondayKey = localDay(weekStart);
-  const weekActivity: boolean[] = [];
-  for (let i = 0; i < 7; i++) {
-    weekActivity.push(activityDays.has(shiftLocalDay(mondayKey, i)));
-  }
-  const weekTodayIndex = (new Date(now).getDay() + 6) % 7;
-
   return {
-    chrome: {
-      points: totalPoints,
-      pointsThisWeek,
-      level,
-      levelTitle: rankFor(level),
-      levelProgress,
-      xpIntoLevel,
-      xpForLevel: XP_PER_LEVEL,
-      streak,
-      bestStreak,
-      weekActivity,
-      weekTodayIndex,
-    },
+    chrome,
     attempts,
     progressRows,
-    completedLessonIds: (await loadCompletion(ctx, userId)).completedIds,
+    completedLessonIds: completion.completedIds,
   };
 }
 
@@ -432,7 +430,10 @@ async function loadSidebarChrome(
   now: number,
 ): Promise<Chrome> {
   const [points, activity] = await Promise.all([
-    ctx.db.query("pointsLedger").withIndex("by_user", (q) => q.eq("userId", userId)).take(1000),
+    ctx.db
+      .query("pointsLedger")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(1000),
     ctx.db
       .query("studentActivity")
       .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -447,7 +448,10 @@ async function loadSidebarChrome(
   const xpIntoLevel = totalPoints % XP_PER_LEVEL;
   const levelProgress = Math.round((xpIntoLevel / XP_PER_LEVEL) * 100);
   const activityDays = new Set(activity?.days ?? []);
-  const { current: streak, best: bestStreak } = computeStreaks(activityDays, now);
+  const { current: streak, best: bestStreak } = computeStreaks(
+    activityDays,
+    now,
+  );
   const mondayKey = localDay(weekStart);
   const weekActivity: boolean[] = [];
   for (let i = 0; i < 7; i++) {
@@ -470,10 +474,22 @@ async function loadSidebarChrome(
 }
 
 /** Sidebar-only: points, level, streak. Does not scan lessons or watch logs. */
+async function progressViewer(ctx: QueryCtx) {
+  const viewer = await getAuthUserId(ctx);
+  if (!viewer) return null;
+  const parent = await ctx.db
+    .query("familyAccounts")
+    .withIndex("by_role", (q) => q.eq("role", "parent"))
+    .unique();
+  return parent?.userId === viewer
+    ? ((await householdStudentUserId(ctx)) ?? viewer)
+    : viewer;
+}
+
 export const studentChrome = query({
   args: { now: v.number() },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await progressViewer(ctx);
     if (userId === null) return null;
     return await loadSidebarChrome(ctx, userId, args.now);
   },
@@ -482,31 +498,37 @@ export const studentChrome = query({
 export const studentOverview = query({
   args: { now: v.number() },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return null;
+    const userId = await progressViewer(ctx);
+    if (!userId) return null;
     const now = args.now;
 
-    const { chrome, attempts, progressRows, completedLessonIds } = await loadChrome(
-      ctx,
-      userId,
-      now,
-    );
+    const { chrome, attempts, progressRows, completedLessonIds } =
+      await loadChrome(ctx, userId, now);
 
-    const [subjects, publishedLessons, lessonQuizzes, fridayQuizzes, badgeRows, allBadges] =
-      await Promise.all([
-        ctx.db.query("subjects").withIndex("by_active_order").take(50),
-        ctx.db
-          .query("lessons")
-          .withIndex("by_status", (q) => q.eq("status", "published"))
-          .take(400),
-        ctx.db
-          .query("quizzes")
-          .withIndex("by_type", (q) => q.eq("type", "lesson"))
-          .take(400),
-        ctx.db.query("fridayQuizzes").withIndex("by_status").take(50),
-        ctx.db.query("studentBadges").withIndex("by_user", (q) => q.eq("userId", userId)).take(50),
-        ctx.db.query("badges").withIndex("by_active").take(50),
-      ]);
+    const [
+      subjects,
+      publishedLessons,
+      lessonQuizzes,
+      fridayQuizzes,
+      badgeRows,
+      allBadges,
+    ] = await Promise.all([
+      ctx.db.query("subjects").withIndex("by_active_order").take(50),
+      ctx.db
+        .query("lessons")
+        .withIndex("by_status", (q) => q.eq("status", "published"))
+        .take(1000),
+      ctx.db
+        .query("quizzes")
+        .withIndex("by_type", (q) => q.eq("type", "lesson"))
+        .take(1000),
+      ctx.db.query("fridayQuizzes").withIndex("by_status").take(50),
+      ctx.db
+        .query("studentBadges")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .take(50),
+      ctx.db.query("badges").withIndex("by_active").take(50),
+    ]);
 
     const monday = utcMondayISO(now);
     const sunday = isoPlusDays(monday, 6);
@@ -518,7 +540,8 @@ export const studentOverview = query({
       weekEntries.filter((e) => e.lessonId).map((e) => e.lessonId!),
     );
     let weeklyDone = 0;
-    for (const id of plannedIds) if (completedLessonIds.has(id)) weeklyDone += 1;
+    for (const id of plannedIds)
+      if (completedLessonIds.has(id)) weeklyDone += 1;
     const weeklyPlanned = plannedIds.size;
     const weeklyGoalPct =
       weeklyPlanned > 0 ? Math.round((weeklyDone / weeklyPlanned) * 100) : 0;
@@ -531,8 +554,11 @@ export const studentOverview = query({
       progress: number;
       href: string;
     } | null = null;
-    const sortedProgress = progressRows.slice().sort((a, b) => b.updatedAt - a.updatedAt);
-    const picked = sortedProgress.find((p) => !p.completed) ?? sortedProgress[0] ?? null;
+    const sortedProgress = progressRows
+      .slice()
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const picked =
+      sortedProgress.find((p) => !p.completed) ?? sortedProgress[0] ?? null;
     if (picked) {
       const lesson = await ctx.db.get(picked.lessonId);
       if (lesson) {
@@ -546,7 +572,9 @@ export const studentOverview = query({
           subject: subject?.name ?? "Subject",
           lessonNumber: idx >= 0 ? idx + 1 : 1,
           totalLessons: inSubject.length,
-          progress: picked.completed ? 100 : Math.round(picked.percentageWatched ?? 0),
+          progress: picked.completed
+            ? 100
+            : Math.round(picked.percentageWatched ?? 0),
           href: `/lessons/${lesson._id}`,
         };
       }
@@ -558,12 +586,17 @@ export const studentOverview = query({
       .withIndex("by_week", (q) => q.eq("weekStartDate", weekStart))
       .unique();
     const friday = fq
-      ? { title: fq.title, subtitle: `${fq.questionIds.length} questions · 2× points` }
+      ? {
+          title: fq.title,
+          subtitle: `${fq.questionIds.length} questions · 2× points`,
+        }
       : null;
 
     const subjectProgress = subjects.map((s) => {
       const inSubject = publishedLessons.filter((l) => l.subjectId === s._id);
-      const done = inSubject.filter((l) => completedLessonIds.has(l._id)).length;
+      const done = inSubject.filter((l) =>
+        completedLessonIds.has(l._id),
+      ).length;
       return {
         _id: s._id,
         slug: s.slug,
@@ -572,7 +605,10 @@ export const studentOverview = query({
         icon: s.icon,
         completed: done,
         total: inSubject.length,
-        pct: inSubject.length > 0 ? Math.round((done / inSubject.length) * 100) : 0,
+        pct:
+          inSubject.length > 0
+            ? Math.round((done / inSubject.length) * 100)
+            : 0,
       };
     });
 
@@ -610,6 +646,9 @@ export const studentOverview = query({
       subjectProgress,
       overall,
       badgeCount: badgeRows.length,
+      earnedBadges: allBadges
+        .filter((b) => badgeRows.some((r) => r.badgeId === b._id))
+        .map((b) => ({ _id: b._id, title: b.title })),
     };
   },
 });

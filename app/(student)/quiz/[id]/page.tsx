@@ -27,6 +27,7 @@ export default function QuizPage() {
   const [answers, setAnswers] = useState<
     { questionId: string; selectedAnswer: string; correct: boolean }[]
   >([]);
+  const [submitting,setSubmitting]=useState(false);
   const [result, setResult] = useState<{
     percentage: number;
     pointsEarned: number;
@@ -142,14 +143,15 @@ export default function QuizPage() {
       ...answers,
       { questionId: q._id, selectedAnswer: selected ?? "", correct },
     ];
-    setAnswers(newAnswers);
-
+    if (submitting) return;
     if (isLast) {
+      setSubmitting(true);
       try {
         const res = await submit({
           quizId: quiz._id,
           answers: newAnswers as never,
         });
+        setAnswers(newAnswers);
         setResult(res);
         if (res.percentage >= 60) celebrate();
         if (res.pointsEarned > 0)
@@ -160,9 +162,10 @@ export default function QuizPage() {
           });
         }
       } catch {
-        setResult({ percentage: 0, pointsEarned: 0 });
-      }
+        toast.error("Could not save. Try again or reload if this quiz has changed.");
+      } finally { setSubmitting(false); }
     } else {
+      setAnswers(newAnswers);
       setCurrent((c) => c + 1);
       setSelected(null);
       setRevealed(false);
@@ -227,7 +230,7 @@ export default function QuizPage() {
         {revealed && (
           <button
             type="button"
-            onClick={next}
+            onClick={next} disabled={submitting}
             className="mt-5 w-full rounded-xl bg-blue-500 px-6 py-3 font-semibold text-white shadow-[0_0_20px_rgba(59,130,246,0.4)] hover:bg-blue-400"
           >
             {isLast ? "See results" : "Next question"}

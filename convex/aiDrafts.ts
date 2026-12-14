@@ -1,3 +1,4 @@
+import { validateLesson, validateCourse } from "../lib/draft-checks";
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireParent } from "./authHelpers";
@@ -13,7 +14,11 @@ const DIFF = v.union(
 
 const quizQuestion = v.object({
   questionText: v.string(),
-  questionType: v.union(v.literal("mcq"), v.literal("truefalse"), v.literal("ordering")),
+  questionType: v.union(
+    v.literal("mcq"),
+    v.literal("truefalse"),
+    v.literal("ordering"),
+  ),
   options: v.array(v.string()),
   correctAnswer: v.string(),
   explanation: v.string(),
@@ -75,7 +80,11 @@ export const saveCourseResult = internalMutation({
     ),
     topics: v.optional(
       v.array(
-        v.object({ name: v.string(), description: v.string(), difficultyLevel: DIFF }),
+        v.object({
+          name: v.string(),
+          description: v.string(),
+          difficultyLevel: DIFF,
+        }),
       ),
     ),
     lessons: v.optional(
@@ -94,6 +103,8 @@ export const saveCourseResult = internalMutation({
     ),
   },
   handler: async (ctx, args) => {
+    const draft = await ctx.db.get(args.draftId);
+    if (draft?.status !== "generating") return;
     const now = Date.now();
     if (!args.ok) {
       await ctx.db.patch(args.draftId, {
@@ -128,7 +139,11 @@ export const approveCourseDraft = mutation({
       color: v.string(),
     }),
     topics: v.array(
-      v.object({ name: v.string(), description: v.string(), difficultyLevel: DIFF }),
+      v.object({
+        name: v.string(),
+        description: v.string(),
+        difficultyLevel: DIFF,
+      }),
     ),
     lessons: v.array(
       v.object({
@@ -147,7 +162,11 @@ export const approveCourseDraft = mutation({
   handler: async (ctx, args) => {
     const parent = await requireParent(ctx);
     const draft = await ctx.db.get(args.draftId);
-    if (!draft) throw new Error("Draft not found");
+    if (draft?.requestedBy !== parent || draft.status !== "pending")
+      throw new Error("This draft is no longer pending.");
+    if (!args.subject.name.trim() || !args.slug.trim())
+      throw new Error("Choose a subject name and slug.");
+    validateCourse(args.topics, args.lessons);
 
     const now = Date.now();
     const existing = await ctx.db
@@ -156,7 +175,9 @@ export const approveCourseDraft = mutation({
       .unique();
     let subjectId: Id<"subjects">;
     if (existing) {
-      subjectId = existing._id;
+      throw new Error(
+        "A course with that slug exists. Choose a different slug.",
+      );
     } else {
       subjectId = await ctx.db.insert("subjects", {
         name: args.subject.name,
@@ -185,7 +206,7 @@ export const approveCourseDraft = mutation({
       );
     }
 
-    for (const lesson of args.lessons) {
+    for (const [lessonIndex, lesson] of args.lessons.entries()) {
       const topicId = topicIds[lesson.topicIndex] ?? topicIds[0];
       if (!topicId) continue;
       const lessonId = await insertLessonWithBody(
@@ -194,7 +215,7 @@ export const approveCourseDraft = mutation({
           subjectId,
           topicId,
           title: lesson.title,
-          slug: `${args.slug}-${topicIds.indexOf(topicId)}-${now.toString(36)}`.toLowerCase(),
+          slug: `${args.slug}-${lessonIndex}-${now.toString(36)}`.toLowerCase(),
           description: lesson.notes.slice(0, 140),
           videoUrl: lesson.videoUrl,
           videoProvider: "youtube",
@@ -249,7 +270,10 @@ export const rejectDraft = mutation({
   handler: async (ctx, args) => {
     await requireParent(ctx);
     const table = args.kind === "course" ? "aiCourseDrafts" : "aiLessonDrafts";
-    await ctx.db.patch(args.draftId as never, { status: "rejected", updatedAt: Date.now() });
+    await ctx.db.patch(args.draftId as never, {
+      status: "rejected",
+      updatedAt: Date.now(),
+    });
     void table;
   },
 });
@@ -313,6 +337,8 @@ export const saveLessonResult = internalMutation({
     quizQuestions: v.optional(v.array(quizQuestion)),
   },
   handler: async (ctx, args) => {
+    const draft = await ctx.db.get(args.draftId);
+    if (draft?.status !== "generating") return;
     const now = Date.now();
     if (!args.ok) {
       await ctx.db.patch(args.draftId, {
@@ -352,6 +378,12 @@ export const approveLessonDraft = mutation({
   },
   handler: async (ctx, args) => {
     const parent = await requireParent(ctx);
+    const draft = await ctx.db.get(args.draftId);
+    if (draft?.requestedBy !== parent || draft.status !== "pending")
+      throw new Error("This draft is no longer pending.");
+    if ((await ctx.db.get(args.topicId))?.subjectId !== args.subjectId)
+      throw new Error("Select a matching topic.");
+    validateLesson(args);
     const now = Date.now();
     const slug = `${args.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${now.toString(36)}`;
     const lessonId = await insertLessonWithBody(

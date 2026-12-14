@@ -139,7 +139,7 @@ export default function FridayQuizPage() {
           </p>
           <h1 className="mt-1 text-3xl font-bold text-white">{fridayQuiz.title}</h1>
           <p className="mt-3 text-sm text-muted-foreground">
-            {questions.length} questions pulled from this week&apos;s lessons.
+            {questions.length} questions from completed lessons.
             Every correct answer earns <span className="font-semibold text-purple-300">double points</span>.
           </p>
           <div className="mt-5 flex items-center justify-center gap-2 text-xs text-purple-200/80">
@@ -173,9 +173,7 @@ export default function FridayQuizPage() {
       ...answers,
       { questionId: q._id, selectedAnswer: selected ?? "", correct, subjectId: q.subjectId },
     ];
-    setAnswers(newAnswers);
-    setSelected(null);
-    setRevealed(false);
+    if (submitting) return;
 
     if (isLast) {
       setSubmitting(true);
@@ -188,6 +186,7 @@ export default function FridayQuizPage() {
             correct: a.correct,
           })),
         });
+        setAnswers(newAnswers);
         setResult(res);
         if (res.percentage >= 60) celebrate();
         if (res.pointsEarned > 0)
@@ -199,17 +198,14 @@ export default function FridayQuizPage() {
         }
         setPhase("done");
       } catch {
-        setResult({
-          percentage: 0,
-          pointsEarned: 0,
-          correct: newAnswers.filter((a) => a.correct).length,
-          total: questions.length,
-        });
-        setPhase("done");
+        toast.error("Could not save. Retry or reload if the challenge changed.");
       } finally {
         setSubmitting(false);
       }
     } else {
+      setAnswers(newAnswers);
+      setSelected(null);
+      setRevealed(false);
       setCurrent((c) => c + 1);
     }
   };

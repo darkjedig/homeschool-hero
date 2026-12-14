@@ -25,8 +25,21 @@ import {
 } from "@/components/ui/dialog";
 import { hexToRgb } from "@/lib/subjects";
 
-const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-const DOW = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 type EntryView = {
   _id: string;
@@ -43,8 +56,12 @@ type EntryView = {
   weekIndex: number;
 };
 
-function toISO(d: Date): string { return d.toISOString().slice(0, 10); }
-function mondayDow(d: Date): number { return (d.getUTCDay() + 6) % 7; }
+function toISO(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+function mondayDow(d: Date): number {
+  return (d.getUTCDay() + 6) % 7;
+}
 
 export default function ParentCalendarPage() {
   const now = new Date();
@@ -71,15 +88,26 @@ export default function ParentCalendarPage() {
   const addBreakMut = useMutation(api.calendar.addBreak);
   const removeBreakMut = useMutation(api.calendar.removeBreak);
 
-  const prevMonth = () => { if (month===0){setYear(year-1);setMonth(11)}else setMonth(month-1) };
-  const nextMonth = () => { if (month===11){setYear(year+1);setMonth(0)}else setMonth(month+1) };
+  const prevMonth = () => {
+    if (month === 0) {
+      setYear(year - 1);
+      setMonth(11);
+    } else setMonth(month - 1);
+  };
+  const nextMonth = () => {
+    if (month === 11) {
+      setYear(year + 1);
+      setMonth(0);
+    } else setMonth(month + 1);
+  };
 
   const firstDate = new Date(Date.UTC(year, month, 1));
   const leadPad = mondayDow(firstDate);
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const cells: (string | null)[] = [];
   for (let i = 0; i < leadPad; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(toISO(new Date(Date.UTC(year, month, d))));
+  for (let d = 1; d <= daysInMonth; d++)
+    cells.push(toISO(new Date(Date.UTC(year, month, d))));
   while (cells.length % 7 !== 0) cells.push(null);
 
   const holidays = schoolYear?.holidays ?? [];
@@ -89,7 +117,9 @@ export default function ParentCalendarPage() {
   }
 
   const isDropTarget = (e: EntryView) =>
-    !!dragEntry && dragEntry._id !== e._id && dragEntry.subjectId === e.subjectId;
+    !!dragEntry &&
+    dragEntry._id !== e._id &&
+    dragEntry.subjectId === e.subjectId;
 
   return (
     <div className="space-y-4">
@@ -100,7 +130,9 @@ export default function ParentCalendarPage() {
             {MONTHS[month]} {year}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {schoolYear ? `${schoolYear.name} · ${schoolYear.startDate} → ${schoolYear.endDate}` : "Loading…"}
+            {schoolYear
+              ? `${schoolYear.name} · ${schoolYear.startDate} → ${schoolYear.endDate}`
+              : "Loading…"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -110,9 +142,18 @@ export default function ParentCalendarPage() {
           </Button>
           <Button
             onClick={async () => {
-              if (!confirm("Regenerate the full year calendar? This clears and rebuilds all entries, erasing manual edits.")) return;
+              if (
+                !confirm(
+                  "Regenerate the full year calendar? This clears and rebuilds all entries, erasing manual edits.",
+                )
+              )
+                return;
               setBusy(true);
-              try { await generate({}); } finally { setBusy(false); }
+              try {
+                await generate({});
+              } finally {
+                setBusy(false);
+              }
             }}
             disabled={busy}
             variant="outline"
@@ -124,13 +165,17 @@ export default function ParentCalendarPage() {
       </header>
 
       <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-muted-foreground">
-        <span className="font-medium text-white">Drag</span> a lesson onto the same subject on another day to swap it.
-        {" "}Click a lesson to change or remove it. Add a break to auto-shift everything after it.
+        <span className="font-medium text-white">Drag</span> a lesson onto the
+        same subject on another day to swap it. Click a lesson to change or
+        remove it. Add a break to auto-shift everything after it.
       </p>
 
+      <CatchUp />
       {holidays.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Breaks:</span>
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Breaks:
+          </span>
           {holidays.map((h, i) => (
             <span
               key={i}
@@ -139,7 +184,12 @@ export default function ParentCalendarPage() {
               {h.name} · {h.start === h.end ? h.start : `${h.start} → ${h.end}`}
               <button
                 onClick={async () => {
-                  if (!confirm(`Remove "${h.name}" and close the gap? Lessons after ${h.start} will be re-sorted.`)) return;
+                  if (
+                    !confirm(
+                      `Remove "${h.name}" and close the gap? Lessons after ${h.start} will be re-sorted.`,
+                    )
+                  )
+                    return;
                   await removeBreakMut({ index: i });
                 }}
                 className="text-purple-300/70 hover:text-white"
@@ -153,26 +203,49 @@ export default function ParentCalendarPage() {
       )}
 
       <div className="flex items-center gap-2">
-        <button onClick={prevMonth} className="rounded-lg border border-white/10 bg-white/5 p-2 text-muted-foreground hover:text-white">
+        <button
+          onClick={prevMonth}
+          className="rounded-lg border border-white/10 bg-white/5 p-2 text-muted-foreground hover:text-white"
+        >
           <ChevronLeft size={18} />
         </button>
-        <button onClick={() => { setYear(now.getUTCFullYear()); setMonth(now.getUTCMonth()); }} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-white">
+        <button
+          onClick={() => {
+            setYear(now.getUTCFullYear());
+            setMonth(now.getUTCMonth());
+          }}
+          className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-white"
+        >
           This month
         </button>
-        <button onClick={nextMonth} className="rounded-lg border border-white/10 bg-white/5 p-2 text-muted-foreground hover:text-white">
+        <button
+          onClick={nextMonth}
+          className="rounded-lg border border-white/10 bg-white/5 p-2 text-muted-foreground hover:text-white"
+        >
           <ChevronRight size={18} />
         </button>
       </div>
 
       <div className="grid grid-cols-7 gap-1.5">
         {DOW.map((d) => (
-          <div key={d} className="pb-1 text-center text-xs font-semibold uppercase text-muted-foreground">{d}</div>
+          <div
+            key={d}
+            className="pb-1 text-center text-xs font-semibold uppercase text-muted-foreground"
+          >
+            {d}
+          </div>
         ))}
       </div>
 
       <div className="grid grid-cols-7 gap-1.5">
         {cells.map((iso, i) => {
-          if (!iso) return <div key={i} className="min-h-[96px] rounded-lg bg-white/[0.01]" />;
+          if (!iso)
+            return (
+              <div
+                key={i}
+                className="min-h-[96px] rounded-lg bg-white/[0.01]"
+              />
+            );
           const entries = (monthData?.days[iso] ?? []) as EntryView[];
           const isWeekend = i % 7 >= 5;
           const holiday = holidayFor(iso);
@@ -182,16 +255,33 @@ export default function ParentCalendarPage() {
               key={iso}
               className={
                 "min-h-[96px] rounded-lg border p-1.5 " +
-                (holiday ? "border-purple-500/25 bg-purple-500/[0.05]" : isWeekend ? "border-white/5 bg-white/[0.01]" : "border-white/10 bg-white/[0.03]")
+                (holiday
+                  ? "border-purple-500/25 bg-purple-500/[0.05]"
+                  : isWeekend
+                    ? "border-white/5 bg-white/[0.01]"
+                    : "border-white/10 bg-white/[0.03]")
               }
             >
               <div className="mb-1 flex items-center justify-between">
-                <span className={"text-xs font-bold " + (holiday ? "text-purple-300" : "text-muted-foreground")}>{dayNum}</span>
-                {holiday && <span className="truncate text-[8px] font-medium text-purple-300/70">{holiday}</span>}
+                <span
+                  className={
+                    "text-xs font-bold " +
+                    (holiday ? "text-purple-300" : "text-muted-foreground")
+                  }
+                >
+                  {dayNum}
+                </span>
+                {holiday && (
+                  <span className="truncate text-[8px] font-medium text-purple-300/70">
+                    {holiday}
+                  </span>
+                )}
               </div>
               <div className="space-y-0.5">
                 {holiday ? (
-                  <div className="rounded px-1 py-0.5 text-[10px] text-purple-300/80">— break —</div>
+                  <div className="rounded px-1 py-0.5 text-[10px] text-purple-300/80">
+                    — break —
+                  </div>
                 ) : (
                   entries.map((e) => {
                     const rgb = hexToRgb(e.subjectColor);
@@ -202,15 +292,31 @@ export default function ParentCalendarPage() {
                         key={e._id}
                         draggable
                         onDragStart={() => setDragEntry(e)}
-                        onDragEnd={() => { setDragEntry(null); setOverEntry(null); }}
-                        onDragOver={(ev) => { if (droppable) { ev.preventDefault(); setOverEntry(e); } }}
-                        onDragLeave={() => setOverEntry((cur) => (cur?._id === e._id ? null : cur))}
+                        onDragEnd={() => {
+                          setDragEntry(null);
+                          setOverEntry(null);
+                        }}
+                        onDragOver={(ev) => {
+                          if (droppable) {
+                            ev.preventDefault();
+                            setOverEntry(e);
+                          }
+                        }}
+                        onDragLeave={() =>
+                          setOverEntry((cur) =>
+                            cur?._id === e._id ? null : cur,
+                          )
+                        }
                         onDrop={(ev) => {
                           ev.preventDefault();
                           const src = dragEntry;
                           setDragEntry(null);
                           setOverEntry(null);
-                          if (src && src._id !== e._id && src.subjectId === e.subjectId) {
+                          if (
+                            src &&
+                            src._id !== e._id &&
+                            src.subjectId === e.subjectId
+                          ) {
                             moveLesson({
                               sourceEntryId: src._id as Id<"calendarEntries">,
                               targetEntryId: e._id as Id<"calendarEntries">,
@@ -222,11 +328,19 @@ export default function ParentCalendarPage() {
                         className={
                           "group flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[10px] transition " +
                           (dragging ? "opacity-40 " : "") +
-                          (overEntry?._id === e._id ? "ring-2 ring-white/70 " : "")
+                          (overEntry?._id === e._id
+                            ? "ring-2 ring-white/70 "
+                            : "")
                         }
-                        style={{ backgroundColor: `rgba(${rgb},0.12)`, borderLeft: `2px solid ${e.subjectColor}` }}
+                        style={{
+                          backgroundColor: `rgba(${rgb},0.12)`,
+                          borderLeft: `2px solid ${e.subjectColor}`,
+                        }}
                       >
-                        <GripVertical size={9} className="shrink-0 text-white/30 opacity-0 group-hover:opacity-100" />
+                        <GripVertical
+                          size={9}
+                          className="shrink-0 text-white/30 opacity-0 group-hover:opacity-100"
+                        />
                         <span className="truncate font-medium text-white">
                           {e.lessonTitle ?? e.label ?? e.subjectName}
                         </span>
@@ -240,7 +354,9 @@ export default function ParentCalendarPage() {
         })}
       </div>
 
-      {monthData === undefined && <p className="text-center text-sm text-muted-foreground">Loading…</p>}
+      {monthData === undefined && (
+        <p className="text-center text-sm text-muted-foreground">Loading…</p>
+      )}
 
       <SlotEditor
         entry={editing}
@@ -304,7 +420,10 @@ function SlotEditor({
             {entry && (
               <span
                 className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: entry.subjectColor, boxShadow: `0 0 8px ${entry.subjectColor}` }}
+                style={{
+                  backgroundColor: entry.subjectColor,
+                  boxShadow: `0 0 8px ${entry.subjectColor}`,
+                }}
               />
             )}
             {entry?.subjectName ?? "Slot"}
@@ -317,7 +436,9 @@ function SlotEditor({
         {entry && (
           <div className="space-y-3">
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Current</p>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                Current
+              </p>
               <p className="mt-0.5 font-medium text-white">
                 {entry.lessonTitle ?? entry.label ?? "No lesson set"}
               </p>
@@ -391,7 +512,8 @@ function BreakDialog({
         <DialogHeader>
           <DialogTitle>Add a break</DialogTitle>
           <DialogDescription>
-            Lessons from this date onward auto-shift past the break, keeping each subject in order.
+            Lessons from this date onward auto-shift past the break, keeping
+            each subject in order.
           </DialogDescription>
         </DialogHeader>
 
@@ -416,7 +538,9 @@ function BreakDialog({
                 type="number"
                 min={1}
                 value={days}
-                onChange={(e) => setDays(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) =>
+                  setDays(Math.max(1, Number(e.target.value) || 1))
+                }
                 className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-white outline-none focus:border-white/30"
               />
             </div>
@@ -434,7 +558,8 @@ function BreakDialog({
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            = {days} day{days === 1 ? "" : "s"} off. Everything after {startDate || "the start"} re-sorts onto the remaining school days.
+            = {days} day{days === 1 ? "" : "s"} off. Everything after{" "}
+            {startDate || "the start"} re-sorts onto the remaining school days.
           </p>
         </div>
 
@@ -443,7 +568,11 @@ function BreakDialog({
             onClick={async () => {
               if (!startDate) return;
               setBusy(true);
-              try { await onAdd(startDate, days, name); } finally { setBusy(false); }
+              try {
+                await onAdd(startDate, days, name);
+              } finally {
+                setBusy(false);
+              }
             }}
             disabled={busy || !startDate}
           >
@@ -453,5 +582,88 @@ function BreakDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CatchUp() {
+  const recover = useMutation(api.calendar.recoverBreak);
+  const [dates, setDates] = useState({ start: "", end: "", resume: "" });
+  const [plan, setPlan] = useState<Awaited<ReturnType<typeof recover>>>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function run(preview: boolean) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await recover({ ...dates, preview });
+      setPlan(preview ? result : undefined);
+      if (!preview) setMessage(result.count + " assignments rescheduled.");
+    } catch {
+      setMessage(
+        "Could not reschedule. Check the dates and school year, then try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="rounded-2xl border border-sky-400/30 bg-sky-400/5 p-4 text-sm">
+      <summary className="cursor-pointer font-semibold text-sky-200">
+        Catch up after travel or absence
+      </summary>
+      <p className="my-3 text-slate-300">
+        Move unfinished lessons from the first missed day up to the restart
+        date. Completed lessons stay in place. Future lessons move in subject
+        order and can extend the year.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        {(["start", "end", "resume"] as const).map((key, i) => (
+          <label className="grid gap-1" key={key}>
+            {["First missed day", "Last day away", "Restart lessons"][i]}
+            <input
+              className="rounded-lg bg-slate-800 p-2"
+              type="date"
+              disabled={busy}
+              value={dates[key]}
+              onChange={(e) => {
+                setDates({ ...dates, [key]: e.target.value });
+                setPlan(undefined);
+                setMessage("");
+              }}
+            />
+          </label>
+        ))}
+        <Button
+          disabled={
+            busy ||
+            !dates.start ||
+            dates.start > dates.end ||
+            dates.end >= dates.resume
+          }
+          onClick={() => run(true)}
+        >
+          Preview
+        </Button>
+      </div>
+      {plan && (
+        <div className="mt-4 space-y-2">
+          <p>
+            {plan.count} to move · {plan.preserved} finished · Year ends{" "}
+            {plan.endDate}
+          </p>
+          {plan.first.map((r, i) => (
+            <p className="text-xs text-sky-200" key={i}>
+              {r.date} · {r.title}
+            </p>
+          ))}
+          {plan.count > 0 && (
+            <Button disabled={busy} onClick={() => run(false)}>
+              Apply new dates
+            </Button>
+          )}
+        </div>
+      )}
+      <p role="status">{message}</p>
+    </details>
   );
 }

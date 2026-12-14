@@ -1,4 +1,5 @@
-import { query, mutation } from "./_generated/server";
+import { planRecovery, type Recovery } from "./lib/recovery";
+import { query, mutation, internalMutation } from "./_generated/server";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -47,8 +48,16 @@ export const getSchoolYear = query({
 /** Ordered published lessons per subject (topic order → creation time). */
 async function orderedLessonsBySubject(
   ctx: MutationCtx,
-): Promise<Map<Id<"subjects">, { id: Id<"lessons">; title: string; pointsAwarded: number }[]>> {
-  const map = new Map<Id<"subjects">, { id: Id<"lessons">; title: string; pointsAwarded: number }[]>();
+): Promise<
+  Map<
+    Id<"subjects">,
+    { id: Id<"lessons">; title: string; pointsAwarded: number }[]
+  >
+> {
+  const map = new Map<
+    Id<"subjects">,
+    { id: Id<"lessons">; title: string; pointsAwarded: number }[]
+  >();
   const subjects = await ctx.db.query("subjects").take(50);
   for (const s of subjects) {
     const lessons = await ctx.db
@@ -81,7 +90,10 @@ async function orderedLessonsBySubject(
   return map;
 }
 
-function inHoliday(date: Date, holidays: { name: string; start: string; end: string }[]): boolean {
+function inHoliday(
+  date: Date,
+  holidays: { name: string; start: string; end: string }[],
+): boolean {
   const iso = toISO(date);
   return holidays.some((h) => iso >= h.start && iso <= h.end);
 }
@@ -108,18 +120,27 @@ async function buildStandardRotation(
     )?._id;
   const f = (arr: (Id<"subjects"> | undefined)[]) =>
     arr.filter((x): x is Id<"subjects"> => x !== undefined);
-  const [maths, english, science, history, aics, gamedev, homemaking, building, geography] =
-    await Promise.all([
-      bySlug(SUBJECT_SLUGS.maths),
-      bySlug(SUBJECT_SLUGS.english),
-      bySlug(SUBJECT_SLUGS.science),
-      bySlug(SUBJECT_SLUGS.history),
-      bySlug(SUBJECT_SLUGS.aics),
-      bySlug(SUBJECT_SLUGS.gamedev),
-      bySlug(SUBJECT_SLUGS.homemaking),
-      bySlug(SUBJECT_SLUGS.building),
-      bySlug(SUBJECT_SLUGS.geography),
-    ]);
+  const [
+    maths,
+    english,
+    science,
+    history,
+    aics,
+    gamedev,
+    homemaking,
+    building,
+    geography,
+  ] = await Promise.all([
+    bySlug(SUBJECT_SLUGS.maths),
+    bySlug(SUBJECT_SLUGS.english),
+    bySlug(SUBJECT_SLUGS.science),
+    bySlug(SUBJECT_SLUGS.history),
+    bySlug(SUBJECT_SLUGS.aics),
+    bySlug(SUBJECT_SLUGS.gamedev),
+    bySlug(SUBJECT_SLUGS.homemaking),
+    bySlug(SUBJECT_SLUGS.building),
+    bySlug(SUBJECT_SLUGS.geography),
+  ]);
   return [
     { dayOfWeek: 1, subjectIds: f([maths, english, science]) },
     { dayOfWeek: 2, subjectIds: f([maths, english, history, aics]) },
@@ -223,7 +244,12 @@ export const seedDefaultYear = mutation({
 
     const y = args.startYear ?? new Date().getFullYear();
     const bySlug = async (slug: string) =>
-      (await ctx.db.query("subjects").withIndex("by_slug", (q) => q.eq("slug", slug)).unique())?._id;
+      (
+        await ctx.db
+          .query("subjects")
+          .withIndex("by_slug", (q) => q.eq("slug", slug))
+          .unique()
+      )?._id;
 
     const maths = await bySlug(SUBJECT_SLUGS.maths);
     const english = await bySlug(SUBJECT_SLUGS.english);
@@ -257,9 +283,21 @@ export const seedDefaultYear = mutation({
         { name: "Thanksgiving Break", start: `${y}-11-26`, end: `${y}-11-28` },
         { name: "Winter Break", start: `${y}-12-22`, end: `${y + 1}-01-02` },
         { name: "MLK Day", start: `${y + 1}-01-19`, end: `${y + 1}-01-19` },
-        { name: "Presidents Day", start: `${y + 1}-02-16`, end: `${y + 1}-02-16` },
-        { name: "Spring Break", start: `${y + 1}-03-30`, end: `${y + 1}-04-03` },
-        { name: "Memorial Day", start: `${y + 1}-05-25`, end: `${y + 1}-05-25` },
+        {
+          name: "Presidents Day",
+          start: `${y + 1}-02-16`,
+          end: `${y + 1}-02-16`,
+        },
+        {
+          name: "Spring Break",
+          start: `${y + 1}-03-30`,
+          end: `${y + 1}-04-03`,
+        },
+        {
+          name: "Memorial Day",
+          start: `${y + 1}-05-25`,
+          end: `${y + 1}-05-25`,
+        },
       ],
       rotation,
       createdAt: now,
@@ -291,13 +329,19 @@ async function enrich(
   entries: Doc<"calendarEntries">[],
   userId: Id<"users"> | null,
 ): Promise<EntryView[]> {
-  const subjects = await ctx.db.query("subjects").withIndex("by_active_order").take(50);
+  const subjects = await ctx.db
+    .query("subjects")
+    .withIndex("by_active_order")
+    .take(50);
   const subjectById = new Map<Id<"subjects">, Doc<"subjects">>(
     subjects.map((s) => [s._id, s]),
   );
-  const parentAccount = await ctx.db.query("familyAccounts").withIndex("by_role", q => q.eq("role", "parent")).unique();
+  const parentAccount = await ctx.db
+    .query("familyAccounts")
+    .withIndex("by_role", (q) => q.eq("role", "parent"))
+    .unique();
   const isParent = userId !== null && parentAccount?.userId === userId;
-  const studentId = (await householdStudentUserId(ctx)) ?? userId;
+  const studentId = isParent ? await householdStudentUserId(ctx) : userId;
 
   const progressByLesson = new Map<Id<"lessons">, Doc<"videoProgress">>();
   let completedIds = new Set<Id<"lessons">>();
@@ -326,11 +370,7 @@ async function enrich(
       }
       const vp = progressByLesson.get(e.lessonId);
       completed = completedIds.has(e.lessonId);
-      progress = completed
-        ? 100
-        : vp
-          ? Math.round(vp.percentageWatched)
-          : null;
+      progress = completed ? 100 : vp ? Math.round(vp.percentageWatched) : null;
     }
     out.push({
       _id: e._id,
@@ -421,7 +461,11 @@ export const getMonth = query({
     const firstDay = new Date(Date.UTC(args.year, args.month, 1));
     const lastDay = new Date(Date.UTC(args.year, args.month + 1, 0));
     const dates: string[] = [];
-    for (let d = new Date(firstDay); d <= lastDay; d.setUTCDate(d.getUTCDate() + 1)) {
+    for (
+      let d = new Date(firstDay);
+      d <= lastDay;
+      d.setUTCDate(d.getUTCDate() + 1)
+    ) {
       dates.push(toISO(d));
     }
     const all = await entriesInRange(ctx, dates[0]!, dates[dates.length - 1]!);
@@ -450,7 +494,10 @@ async function lessonCalendarMeta(
 
 /** Assign a specific lesson to a calendar entry (parent). */
 export const assignLesson = mutation({
-  args: { entryId: v.id("calendarEntries"), lessonId: v.optional(v.id("lessons")) },
+  args: {
+    entryId: v.id("calendarEntries"),
+    lessonId: v.optional(v.id("lessons")),
+  },
   handler: async (ctx, args) => {
     await requireParent(ctx);
     const meta = await lessonCalendarMeta(ctx, args.lessonId);
@@ -513,7 +560,12 @@ async function relayFrom(ctx: MutationCtx, startDate: string): Promise<void> {
     );
   const queues = new Map<
     Id<"subjects">,
-    { lessonId?: Id<"lessons">; label?: string; lessonTitle?: string; pointsAwarded?: number }[]
+    {
+      lessonId?: Id<"lessons">;
+      label?: string;
+      lessonTitle?: string;
+      pointsAwarded?: number;
+    }[]
   >();
   for (const e of ordered) {
     const q = queues.get(e.subjectId) ?? [];
@@ -548,7 +600,11 @@ async function relayFrom(ctx: MutationCtx, startDate: string): Promise<void> {
   let seenAnySchoolDay = false;
   let lastPlaced = year.endDate;
 
-  for (let d = new Date(start); d <= hardCap; d.setUTCDate(d.getUTCDate() + 1)) {
+  for (
+    let d = new Date(start);
+    d <= hardCap;
+    d.setUTCDate(d.getUTCDate() + 1)
+  ) {
     const pastOrigEnd = d > origEnd;
     if (pastOrigEnd && !queuesRemaining()) break;
 
@@ -599,7 +655,10 @@ async function relayFrom(ctx: MutationCtx, startDate: string): Promise<void> {
   }
 
   if (lastPlaced > year.endDate) {
-    await ctx.db.patch(year._id, { endDate: lastPlaced, updatedAt: Date.now() });
+    await ctx.db.patch(year._id, {
+      endDate: lastPlaced,
+      updatedAt: Date.now(),
+    });
   }
 }
 
@@ -783,4 +842,89 @@ export const pickerLessons = query({
     }
     return out;
   },
+});
+
+const recoveryArgs = {
+  start: v.string(),
+  end: v.string(),
+  resume: v.string(),
+  preview: v.boolean(),
+};
+
+async function recover(
+  ctx: MutationCtx,
+  dates: Recovery & { preview: boolean },
+) {
+  const year = await ctx.db.query("schoolYear").first();
+  const student = await householdStudentUserId(ctx);
+  if (!year || !student)
+    throw new Error("Set up the school year and student first.");
+  const entries = await ctx.db
+    .query("calendarEntries")
+    .withIndex("by_date", (q) =>
+      q.gte("date", dates.start).lte("date", year.endDate),
+    )
+    .take(3001);
+  if (entries.length > 3000) throw new Error("Select a shorter period.");
+  const { completedIds } = await loadCompletion(ctx, student);
+  const plan = planRecovery(year, entries, completedIds, dates);
+  if (!dates.preview && plan.missed.length) {
+    for (const { source, target } of plan.updates) {
+      const { lessonId, lessonTitle, label, pointsAwarded } = source;
+      await ctx.db.patch(target._id, {
+        lessonId,
+        lessonTitle,
+        label,
+        pointsAwarded,
+      });
+    }
+    for (const e of plan.extra) await ctx.db.insert("calendarEntries", e);
+    for (const e of plan.missed) {
+      if (e.date <= dates.end) await ctx.db.delete(e._id);
+      else
+        await ctx.db.patch(e._id, {
+          lessonId: undefined,
+          lessonTitle: undefined,
+          pointsAwarded: undefined,
+          label: "Rescheduled",
+        });
+    }
+    const holidays = year.holidays.slice();
+    if (!holidays.some((h) => h.start <= dates.start && h.end >= dates.end)) {
+      holidays.push({ name: "Travel", start: dates.start, end: dates.end });
+    }
+    await ctx.db.patch(year._id, {
+      holidays,
+      endDate: plan.endDate,
+      updatedAt: Date.now(),
+    });
+  }
+  return {
+    count: plan.missed.length,
+    preserved: plan.preserved,
+    endDate: plan.endDate,
+    first: plan.updates
+      .slice(0, 6)
+      .map(({ target, source }) => ({
+        date: target.date,
+        title: source.lessonTitle ?? "Lesson",
+      })),
+  };
+}
+export const recoverBreak = mutation({
+  args: recoveryArgs,
+  handler: async (ctx, args) => {
+    await requireParent(ctx);
+    return recover(ctx, args);
+  },
+});
+export const recoverTravel = internalMutation({
+  args: { preview: v.boolean() },
+  handler: (ctx, { preview }) =>
+    recover(ctx, {
+      start: "2026-11-05",
+      end: "2026-12-05",
+      resume: "2026-12-14",
+      preview,
+    }),
 });

@@ -40,9 +40,11 @@ import type * as interactiveResults from "../interactiveResults.js";
 import type * as lessons from "../lessons.js";
 import type * as lib_activityDays from "../lib/activityDays.js";
 import type * as lib_aiPresets from "../lib/aiPresets.js";
+import type * as lib_assessment from "../lib/assessment.js";
 import type * as lib_completion from "../lib/completion.js";
 import type * as lib_lessonBodies from "../lib/lessonBodies.js";
 import type * as lib_openrouter from "../lib/openrouter.js";
+import type * as lib_recovery from "../lib/recovery.js";
 import type * as lib_teacherContext from "../lib/teacherContext.js";
 import type * as lib_teacherName from "../lib/teacherName.js";
 import type * as lib_teacherPrompt from "../lib/teacherPrompt.js";
@@ -63,6 +65,7 @@ import type * as teacherTools from "../teacherTools.js";
 import type * as topics from "../topics.js";
 import type * as userProfiles from "../userProfiles.js";
 import type * as videoProgress from "../videoProgress.js";
+import type * as winter from "../winter.js";
 
 import type {
   ApiFromModules,
@@ -103,9 +106,11 @@ declare const fullApi: ApiFromModules<{
   lessons: typeof lessons;
   "lib/activityDays": typeof lib_activityDays;
   "lib/aiPresets": typeof lib_aiPresets;
+  "lib/assessment": typeof lib_assessment;
   "lib/completion": typeof lib_completion;
   "lib/lessonBodies": typeof lib_lessonBodies;
   "lib/openrouter": typeof lib_openrouter;
+  "lib/recovery": typeof lib_recovery;
   "lib/teacherContext": typeof lib_teacherContext;
   "lib/teacherName": typeof lib_teacherName;
   "lib/teacherPrompt": typeof lib_teacherPrompt;
@@ -126,6 +131,7 @@ declare const fullApi: ApiFromModules<{
   topics: typeof topics;
   userProfiles: typeof userProfiles;
   videoProgress: typeof videoProgress;
+  winter: typeof winter;
 }>;
 
 /**

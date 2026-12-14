@@ -14,6 +14,7 @@ import {
   CalendarCheck,
   Gift,
   Trophy,
+  AudioLines,
   Settings,
   Flame,
 } from "lucide-react";
@@ -27,6 +28,7 @@ const NAV = [
   { label: "Lessons", href: "/lessons", icon: PlayCircle },
   { label: "Quizzes", href: "/quiz", icon: ListChecks },
   { label: "Friday Challenge", href: "/friday-quiz", icon: CalendarDays },
+  { label: "Spelling", href: "/spelling", icon: AudioLines },
   { label: "Rewards", href: "/rewards", icon: Gift },
   { label: "Progress", href: "/progress", icon: Trophy },
   { label: "Settings", href: "/settings", icon: Settings },
@@ -41,7 +43,7 @@ export function StudentSidebar() {
   );
 
   return (
-    <aside className="app-sidebar relative z-40 flex w-full lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 flex-col border-r border-white/5 bg-sidebar p-4 lg:flex">
+    <aside className="app-sidebar relative z-40 flex w-full lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:overflow-y-auto flex-col border-r border-white/5 bg-sidebar p-4 lg:flex">
       <div className="flex items-center gap-2 px-2 py-3">
         <div className="grid h-9 w-9 place-items-center rounded-xl bg-blue-500/20 shadow-[0_0_16px_rgba(59,130,246,0.35)]">
           <Rocket size={20} className="text-blue-400" />
@@ -85,7 +87,7 @@ function ProfileCard() {
   const now = useStableNow();
   const overview = useQuery(api.dashboard.studentChrome, { now });
   const profile = useQuery(api.userProfiles.getMine);
-  const name = profile?.displayName ?? "Student";
+  const name = profile?.role==="parent"?"Student preview":profile?.displayName ?? "Student";
   const rank = overview?.levelTitle ?? "Rookie";
   const xpInto = overview?.xpIntoLevel;
   const xpFor = overview?.xpForLevel ?? 250;

@@ -1,3 +1,4 @@
+import { markTest } from "./lib/assessment";
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -51,12 +52,12 @@ export const subjectCards = query({
     const userId = await getAuthUserId(ctx);
     const [subjects, quizzes, attempts] = await Promise.all([
       ctx.db.query("subjects").withIndex("by_active_order").take(50),
-      ctx.db.query("quizzes").withIndex("by_type", (q) => q.eq("type", "lesson")).take(400),
+      ctx.db.query("quizzes").withIndex("by_type", (q) => q.eq("type", "lesson")).take(1000),
       userId
         ? ctx.db
             .query("quizAttempts")
             .withIndex("by_user", (q) => q.eq("userId", userId))
-            .take(500)
+            .take(1500)
         : Promise.resolve([]),
     ]);
 
@@ -125,9 +126,9 @@ export const submitAttempt = mutation({
     const quiz = await ctx.db.get(args.quizId);
     if (!quiz) throw new Error("Quiz not found");
 
-    const correct = args.answers.filter((a) => a.correct).length;
-    const total = args.answers.length;
-    const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
+    const questions = await ctx.db.query("quizQuestions")
+      .withIndex("by_quiz_and_order",q=>q.eq("quizId",quiz._id)).take(50);
+    const {answers, correct, total, percentage} = markTest(questions,args.answers);
     const pointsEarned = Math.round(
       (quiz.pointsAwarded * correct) / Math.max(total, 1),
     );
@@ -141,7 +142,7 @@ export const submitAttempt = mutation({
       percentage,
       pointsEarned,
       completedAt: Date.now(),
-      answers: args.answers,
+      answers,
     });
 
     if (pointsEarned > 0) {
@@ -171,7 +172,7 @@ export const listAll = query({
     const quizzes = await ctx.db
       .query("quizzes")
       .withIndex("by_type", (q) => q.eq("type", "lesson"))
-      .take(400);
+      .take(1000);
     const lessonIds = [...new Set(quizzes.map((q) => q.lessonId))];
     const lessons = await Promise.all(lessonIds.map((id) => ctx.db.get(id)));
     const lessonById = new Map(
@@ -194,7 +195,7 @@ export const listAll = query({
       ? await ctx.db
           .query("quizAttempts")
           .withIndex("by_user", (q) => q.eq("userId", studentId))
-          .take(500)
+          .take(1500)
       : [];
     const attemptsByQuiz = new Map<
       Id<"quizzes">,

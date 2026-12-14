@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Award,
   Rocket,
   LayoutDashboard,
   CalendarDays,
@@ -21,6 +22,7 @@ import {
 const NAV = [
   { label: "Dashboard", href: "/parent/dashboard", icon: LayoutDashboard },
   { label: "Progress", href: "/parent/progress", icon: CheckCircle2 },
+  { label: "Report card", href: "/parent/report", icon: Award },
   { label: "Videos", href: "/parent/videos", icon: PlayCircle },
   { label: "Calendar", href: "/parent/calendar", icon: CalendarDays },
   { label: "Subjects", href: "/parent/subjects", icon: Library },

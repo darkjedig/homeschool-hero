@@ -1,5 +1,6 @@
 "use client";
 
+import { labs } from "@/lib/labs";
 import styles from "@/components/student/core-subject-card.module.css";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -40,6 +41,7 @@ export default function DashboardPage() {
   const profile = useQuery(api.userProfiles.getMine);
 
   const missions = (today ?? []).slice(0, 4);
+  const challenge=missions.find(m=>m.lessonId && m.lessonTitle && Object.hasOwn(labs,m.lessonTitle));
   const subjectProgress = overview?.subjectProgress ?? [];
   const cont = overview?.continueLearning ?? null;
   const firstName = (profile?.displayName ?? "there").split(" ")[0];
@@ -105,6 +107,13 @@ export default function DashboardPage() {
       </section>
       </StaggerItem>
 
+      <StaggerItem>
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-cyan-300/20 bg-gradient-to-r from-sky-700/25 to-indigo-800/15 p-4 text-sm">
+          {challenge&&<Link className="mr-auto font-semibold text-teal-200 hover:underline" href={"/lessons/"+challenge.lessonId+"#lab"}>Today’s lab · {labs[challenge.lessonTitle!].title} →</Link>}
+          <Link className="rounded-xl bg-blue-500/20 px-4 py-2" href="/spelling">Spelling with Cosmo</Link>
+          <Link className="rounded-xl bg-purple-500/20 px-4 py-2" href="/progress">Progress &amp; grades →</Link>
+        </div>
+      </StaggerItem>
       {/* Middle row — missions | continue learning | friday challenge */}
       <StaggerItem>
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">

@@ -5,6 +5,9 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useParams, notFound } from "next/navigation";
 import Link from "next/link";
+import { FieldLab } from "@/components/student/field-lab";
+import videos from "@/lib/winter-videos.json";
+import { getYouTubeId } from "@/lib/youtube";
 import { YouTubePlayer } from "@/components/student/youtube-player";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,11 +49,11 @@ export default function LessonPage() {
     today: new Date().toISOString().slice(0, 10),
   });
 
+  if (lesson === null) notFound();
   if (lesson === undefined || quiz === undefined) {
     return <div className="h-96 animate-pulse rounded-2xl bg-white/5" />;
   }
-  if (lesson === null) notFound();
-
+  const clip = videos.find(v=>v.id===getYouTubeId(lesson.videoUrl));
   const hasVideo = isYouTubeVideoUrl(lesson.videoUrl);
   const warmup = quiz?.questions[0];
 
@@ -73,7 +76,12 @@ export default function LessonPage() {
 
       {/* Video (or honest placeholder) */}
       {hasVideo ? (
-        <YouTubePlayer lessonId={lesson._id} videoUrl={lesson.videoUrl} onPercent={setVideoPercent} />
+        <div className="space-y-2"><YouTubePlayer key={lesson.videoUrl} lessonId={lesson._id} videoUrl={lesson.videoUrl} onPercent={setVideoPercent} />
+          <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-300">
+            <span>{clip?clip.channel+" · "+clip.time:"Lesson video"}</span>
+            <a href={"https://www.youtube.com/watch?v="+getYouTubeId(lesson.videoUrl)} target="_blank" rel="noopener noreferrer" className="text-sky-300">Open on YouTube ↗</a>
+          </div>
+        </div>
       ) : (
         <div className="grid aspect-video place-items-center rounded-2xl border border-dashed border-white/15 bg-white/[0.03] text-center">
           <div>
@@ -100,6 +108,7 @@ export default function LessonPage() {
         )}
       </section>
 
+      <FieldLab key={lesson._id} title={lesson.title} lessonId={lesson._id}/>
       {/* Interactive warm-up: multiple-choice quick check (uses the first quiz question) */}
       {warmup && (
         <WarmUp

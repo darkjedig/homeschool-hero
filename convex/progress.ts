@@ -1,3 +1,7 @@
+import { packs, markSpelling } from "../lib/spelling";
+import type { Mark } from "../lib/grades";
+import { getProfile, requireStudent } from "./authHelpers";
+import { ensureActivityDay } from "./lib/activityDays";
 import { query, mutation, internalMutation } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
@@ -64,7 +68,12 @@ async function completeCalendarDate(
 async function mapLesson(
   ctx: QueryCtx | MutationCtx,
   row: LessonActivity,
-  subjects: { _id: Id<"subjects">; name: string; color: string; slug: string }[],
+  subjects: {
+    _id: Id<"subjects">;
+    name: string;
+    color: string;
+    slug: string;
+  }[],
 ): Promise<LessonRow> {
   const lesson = await ctx.db.get(row.lessonId);
   const subject = lesson
@@ -143,7 +152,13 @@ export const videos = query({
 
     const bySubjectMap = new Map<
       string,
-      { name: string; color: string; seconds: number; finished: number; started: number }
+      {
+        name: string;
+        color: string;
+        seconds: number;
+        finished: number;
+        started: number;
+      }
     >();
     for (const v of videos) {
       const key = v.subjectSlug ?? "other";
@@ -257,8 +272,9 @@ export const forParent = query({
         completed: index.completedIds.size,
         video: [...index.byLesson.values()].filter((r) => r.videoDone).length,
         quiz: [...index.byLesson.values()].filter((r) => r.quizDone).length,
-        interactive: [...index.byLesson.values()].filter((r) => r.interactiveDone)
-          .length,
+        interactive: [...index.byLesson.values()].filter(
+          (r) => r.interactiveDone,
+        ).length,
       },
       bySubject: subjects.map((s) => ({
         slug: s.slug,
@@ -305,5 +321,145 @@ export const completeDate = internalMutation({
       .unique();
     if (!account?.userId) throw new Error("No student account");
     return await completeCalendarDate(ctx, account.userId, args.date);
+  },
+});
+
+export const submitSpelling = mutation({
+  args: { pack: v.number(), answers: v.array(v.string()) },
+  handler: async (ctx, { pack, answers }) => {
+    const userId = await requireStudent(ctx);
+    const result = markSpelling(pack, answers);
+    const completedAt = Date.now();
+    await ctx.db.insert("spellingAttempts", {
+      userId,
+      pack,
+      answers,
+      score: result.score,
+      total: answers.length,
+      completedAt,
+    });
+    await ensureActivityDay(ctx, userId, completedAt);
+    return result;
+  },
+});
+
+export const report = query({
+  args: { start: v.string(), end: v.string() },
+  handler: async (ctx, { start, end }) => {
+    const actor = await getProfile(ctx);
+    if (!actor) return null;
+    if (actor.role === "parent") await requireParent(ctx);
+    const userId = await householdStudentUserId(ctx);
+    if (!userId || (actor.role !== "parent" && actor.userId !== userId))
+      return null;
+    const from = Date.parse(start + "T00:00:00Z"),
+      to = Date.parse(end + "T00:00:00Z") + 86400000;
+    if (!ISO_DATE.test(start) || !ISO_DATE.test(end) || !(from < to))
+      throw new Error("Invalid reporting dates.");
+    const [student, subjects, attempts, spelling, activities] =
+      await Promise.all([
+        ctx.db
+          .query("userProfiles")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .unique(),
+        ctx.db.query("subjects").take(100),
+        ctx.db
+          .query("quizAttempts")
+          .withIndex("by_user_and_completedAt", (q) =>
+            q
+              .eq("userId", userId)
+              .gte("completedAt", from)
+              .lt("completedAt", to),
+          )
+          .take(1501),
+        ctx.db
+          .query("spellingAttempts")
+          .withIndex("by_user_and_completedAt", (q) =>
+            q
+              .eq("userId", userId)
+              .gte("completedAt", from)
+              .lt("completedAt", to),
+          )
+          .take(1501),
+        ctx.db
+          .query("interactiveResults")
+          .withIndex("by_user_and_createdAt", (q) =>
+            q.eq("userId", userId).gte("createdAt", from).lt("createdAt", to),
+          )
+          .take(3001),
+      ]);
+    if (
+      attempts.length > 1500 ||
+      spelling.length > 1500 ||
+      activities.length > 3000
+    )
+      return { limited: true as const };
+    const subject = new Map(subjects.map((s) => [s._id, s.name]));
+    const marks: Mark[] = [];
+    for (const a of attempts) {
+      if (!a.totalQuestions) continue;
+      if (a.quizId) {
+        const quiz = await ctx.db.get(a.quizId);
+        if (quiz)
+          marks.push({
+            key: quiz._id,
+            subject: subject.get(quiz.subjectId) ?? "Other",
+            title: quiz.title,
+            kind: "Quiz",
+            percentage: a.percentage,
+            at: a.completedAt,
+            href: "/lessons/" + quiz.lessonId,
+          });
+      } else if (a.fridayQuizId) {
+        const f = await ctx.db.get(a.fridayQuizId);
+        marks.push({
+          key: a.fridayQuizId,
+          subject: "Friday challenges",
+          title: f?.title ?? "Friday challenge",
+          kind: "Friday",
+          percentage: a.percentage,
+          at: a.completedAt,
+          href: "/friday-quiz",
+        });
+      }
+    }
+    for (const a of spelling)
+      marks.push({
+        key: "spell" + a.pack,
+        subject: "Spelling",
+        title: packs[a.pack][0],
+        kind: "Spelling",
+        percentage: Math.round((a.score * 100) / a.total),
+        at: a.completedAt,
+        href: "/spelling?pack=" + a.pack,
+      });
+    for (const a of activities) {
+      if (a.completed && a.variant === "lab-test" && a.percentage !== undefined)
+        marks.push({
+          key: "lab" + a.lessonId,
+          subject: subject.get(a.subjectId) ?? "Other",
+          title: a.title,
+          kind: "Lab",
+          percentage: a.percentage,
+          at: a.createdAt,
+          href: "/lessons/" + a.lessonId,
+        });
+    }
+    return {
+      limited: false as const,
+      name: student?.displayName ?? "Student",
+      marks,
+      practice: activities.filter(
+        (a) => a.completed && a.variant !== "lab-test",
+      ).length,
+      spellings: spelling
+        .slice(-10)
+        .reverse()
+        .map((a) => ({
+          at: a.completedAt,
+          title: packs[a.pack][0],
+          ...markSpelling(a.pack, a.answers),
+        })),
+    };
   },
 });

@@ -1,3 +1,5 @@
+import { labs, assessLab } from "../lib/labs";
+import { requireStudent } from "./authHelpers";
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -32,6 +34,19 @@ export const log = mutation({
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
 
+    if (
+      args.variant === "lab-test" ||
+      !Number.isSafeInteger(args.blockIndex) ||
+      args.blockIndex < 0 ||
+      (args.score !== undefined &&
+        (!Number.isFinite(args.score) ||
+          args.score < 0 ||
+          !args.total ||
+          args.score > args.total)) ||
+      (args.total !== undefined &&
+        (!Number.isFinite(args.total) || args.total <= 0))
+    )
+      throw new Error("Invalid practice result.");
     const lesson = await ctx.db.get(args.lessonId);
     if (!lesson) throw new Error("Lesson not found");
 
@@ -123,8 +138,14 @@ export const recentForParents = query({
       .order("desc")
       .take(limit);
 
-    const lessonCache = new Map<string, { title: string; subjectId: Id<"subjects"> } | null>();
-    const subjectCache = new Map<string, { name: string; color: string } | null>();
+    const lessonCache = new Map<
+      string,
+      { title: string; subjectId: Id<"subjects"> } | null
+    >();
+    const subjectCache = new Map<
+      string,
+      { name: string; color: string } | null
+    >();
 
     const out: ParentResult[] = [];
     for (const r of rows) {
@@ -170,5 +191,38 @@ export const forLesson = query({
       .withIndex("by_lesson", (q) => q.eq("lessonId", args.lessonId))
       .take(200);
     return rows.sort((a, b) => b.createdAt - a.createdAt);
+  },
+});
+
+export const submitLab = mutation({
+  args: { lessonId: v.id("lessons"), answers: v.array(v.string()) },
+  handler: async (ctx, { lessonId, answers }) => {
+    const userId = await requireStudent(ctx);
+    const lesson = await ctx.db.get(lessonId);
+    if (
+      !lesson ||
+      lesson.status !== "published" ||
+      !Object.prototype.hasOwnProperty.call(labs, lesson.title)
+    )
+      throw new Error("Lab unavailable");
+    const lab = labs[lesson.title];
+    const result = assessLab(lab, answers);
+    const now = Date.now();
+    await ctx.db.insert("interactiveResults", {
+      lessonId,
+      subjectId: lesson.subjectId,
+      userId,
+      variant: "lab-test",
+      blockIndex: -1,
+      title: lab.title + " · " + lesson.title,
+      score: result.score,
+      total: result.total,
+      percentage: Math.round((100 * result.score) / result.total),
+      completed: true,
+      detail: answers.join(" · ").slice(0, 600),
+      createdAt: now,
+    });
+    await ensureActivityDay(ctx, userId, now);
+    return result;
   },
 });

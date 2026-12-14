@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import {getYouTubeId} from "@/lib/youtube";
 import { formatClock } from "@/lib/utils";
 
 declare global {
@@ -31,12 +32,6 @@ function loadYouTubeAPI(): Promise<void> {
   return apiPromise;
 }
 
-function youTubeId(url: string): string | null {
-  const m = url.match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})/,
-  );
-  return m ? m[1] : null;
-}
 
 /** YouTube IFrame player that reports per-second watch progress to Convex. */
 export function YouTubePlayer({
@@ -48,7 +43,7 @@ export function YouTubePlayer({
   videoUrl: string;
   onPercent?: (pct: number) => void;
 }) {
-  const videoId = youTubeId(videoUrl);
+  const videoId = getYouTubeId(videoUrl);
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YT.Player | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -59,7 +54,10 @@ export function YouTubePlayer({
   });
   const upsert = useMutation(api.videoProgress.upsert);
   const onPercentRef = useRef(onPercent);
-  onPercentRef.current = onPercent;
+  useEffect(()=>{onPercentRef.current=onPercent},[onPercent]);
+  const [failed,setFailed]=useState(false);
+  const position=useRef(0);
+  useEffect(()=>{position.current=progress?.lastTimestamp??0},[progress]);
   const lastSent = useRef({ pct: -1, seconds: -1 });
 
   const report = async (p: YT.Player, force = false) => {
@@ -101,10 +99,11 @@ export function YouTubePlayer({
         videoId,
         playerVars: { rel: 0, modestbranding: 1 },
         events: {
+          onError: () => setFailed(true),
           onReady: (e) => {
             setReady(true);
-            if (progress?.lastTimestamp && progress.lastTimestamp > 3) {
-              e.target.seekTo(progress.lastTimestamp, true);
+            if (position.current > 3) {
+              e.target.seekTo(position.current, true);
             }
             intervalRef.current = setInterval(() => {
               const p = playerRef.current;
@@ -148,7 +147,8 @@ export function YouTubePlayer({
 
   return (
     <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black">
-      {!ready && (
+      {failed&&<p role="alert" className="p-4 text-sm text-amber-200">YouTube couldn’t play this clip here. Use the link below or continue with the lesson.</p>}
+      {!ready && !failed && (
         <div className="absolute inset-0 z-10 grid place-items-center bg-black/60 text-muted-foreground">
           <Loader2 size={22} className="animate-spin" />
         </div>
