@@ -184,11 +184,13 @@ export default defineSchema({
   spellingAttempts: defineTable({
     userId: v.id("users"),
     pack: v.number(),
+    friday: v.optional(v.string()),
     answers: v.array(v.string()),
     score: v.number(),
     total: v.number(),
     completedAt: v.number(),
-  }).index("by_user_and_completedAt", ["userId","completedAt"]),
+  }).index("by_user_and_completedAt", ["userId","completedAt"])
+   .index("by_user_friday_score", ["userId", "friday", "score"]),
 
   quizAttempts: defineTable({
     userId: v.id("users"),

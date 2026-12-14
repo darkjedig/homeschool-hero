@@ -104,7 +104,7 @@ export function ReportCard({ parent = false }: { parent?: boolean }) {
               ))}
             </div>
             <p className="text-xs leading-relaxed text-slate-400">
-              Each quiz, Friday challenge, spelling set and lab test counts
+              Each quiz, Friday challenge, weekly spelling quiz and lab test counts
               equally. Your best attempt in this period counts once. Practice
               and watching videos count towards progress only. A ≥ 90%, B ≥ 80%,
               C ≥ 70%, D ≥ 60%, F below 60%. Unattempted work is ungraded.
@@ -133,7 +133,7 @@ export function ReportCard({ parent = false }: { parent?: boolean }) {
                 </summary>
                 {data.spellings.map((s) => (
                   <p key={s.at} className="mt-2 text-sm">
-                    {s.title} · {s.score}/6{" "}
+                    {s.title} · {s.score}/{s.results.length}{" "}
                     <span className="text-cyan-200">
                       {s.results
                         .filter((r) => !r.correct)

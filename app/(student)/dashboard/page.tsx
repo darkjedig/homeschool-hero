@@ -40,7 +40,7 @@ export default function DashboardPage() {
   const myBadges = useQuery(api.badges.mine);
   const profile = useQuery(api.userProfiles.getMine);
 
-  const missions = (today ?? []).slice(0, 4);
+  const missions = today ?? [];
   const challenge=missions.find(m=>m.lessonId && m.lessonTitle && Object.hasOwn(labs,m.lessonTitle));
   const subjectProgress = overview?.subjectProgress ?? [];
   const cont = overview?.continueLearning ?? null;
@@ -130,7 +130,7 @@ export default function DashboardPage() {
                 subTopic={m.lessonTitle ?? m.label ?? "Practice"}
                 progress={m.completed ? 100 : m.progress ?? 0}
                 points={m.points ?? 0}
-                href={m.lessonId ? `/lessons/${m.lessonId}` : `/subjects/${m.subjectSlug}`}
+                href={m.spellingDate ? "/spelling?friday=" + m.spellingDate : m.lessonId ? `/lessons/${m.lessonId}` : `/subjects/${m.subjectSlug}`}
                 iconName={m.subjectIcon ?? undefined}
                 color={m.subjectColor}
               />

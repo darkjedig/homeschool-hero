@@ -1,4 +1,9 @@
-import { packs, markSpelling } from "../lib/spelling";
+import {
+  spellingSet,
+  spellingFridays,
+  spellingIndex,
+  markSpelling,
+} from "../lib/spelling";
 import type { Mark } from "../lib/grades";
 import { getProfile, requireStudent } from "./authHelpers";
 import { ensureActivityDay } from "./lib/activityDays";
@@ -325,14 +330,19 @@ export const completeDate = internalMutation({
 });
 
 export const submitSpelling = mutation({
-  args: { pack: v.number(), answers: v.array(v.string()) },
-  handler: async (ctx, { pack, answers }) => {
+  args: { friday: v.string(), answers: v.array(v.string()) },
+  handler: async (ctx, { friday, answers }) => {
     const userId = await requireStudent(ctx);
+    const year = await ctx.db.query("schoolYear").first();
+    if (!spellingFridays(year).includes(friday))
+      throw new Error("Choose a scheduled Friday.");
+    const pack = spellingIndex(friday);
     const result = markSpelling(pack, answers);
     const completedAt = Date.now();
     await ctx.db.insert("spellingAttempts", {
       userId,
       pack,
+      friday,
       answers,
       score: result.score,
       total: answers.length,
@@ -425,13 +435,13 @@ export const report = query({
     }
     for (const a of spelling)
       marks.push({
-        key: "spell" + a.pack,
+        key: "spell" + (a.friday ?? a.pack),
         subject: "Spelling",
-        title: packs[a.pack][0],
+        title: spellingSet(a.pack)[0] + (a.friday ? " · " + a.friday : ""),
         kind: "Spelling",
         percentage: Math.round((a.score * 100) / a.total),
         at: a.completedAt,
-        href: "/spelling?pack=" + a.pack,
+        href: a.friday ? "/spelling?friday=" + a.friday : "/spelling",
       });
     for (const a of activities) {
       if (a.completed && a.variant === "lab-test" && a.percentage !== undefined)
@@ -457,8 +467,8 @@ export const report = query({
         .reverse()
         .map((a) => ({
           at: a.completedAt,
-          title: packs[a.pack][0],
-          ...markSpelling(a.pack, a.answers),
+          title: spellingSet(a.pack)[0] + (a.friday ? " · " + a.friday : ""),
+          ...markSpelling(a.pack, a.answers, !a.friday && a.total === 6),
         })),
     };
   },

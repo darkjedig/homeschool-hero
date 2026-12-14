@@ -45,6 +45,7 @@ import type * as lib_completion from "../lib/completion.js";
 import type * as lib_lessonBodies from "../lib/lessonBodies.js";
 import type * as lib_openrouter from "../lib/openrouter.js";
 import type * as lib_recovery from "../lib/recovery.js";
+import type * as lib_spellingSchedule from "../lib/spellingSchedule.js";
 import type * as lib_teacherContext from "../lib/teacherContext.js";
 import type * as lib_teacherName from "../lib/teacherName.js";
 import type * as lib_teacherPrompt from "../lib/teacherPrompt.js";
@@ -111,6 +112,7 @@ declare const fullApi: ApiFromModules<{
   "lib/lessonBodies": typeof lib_lessonBodies;
   "lib/openrouter": typeof lib_openrouter;
   "lib/recovery": typeof lib_recovery;
+  "lib/spellingSchedule": typeof lib_spellingSchedule;
   "lib/teacherContext": typeof lib_teacherContext;
   "lib/teacherName": typeof lib_teacherName;
   "lib/teacherPrompt": typeof lib_teacherPrompt;

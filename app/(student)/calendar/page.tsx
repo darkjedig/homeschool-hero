@@ -1,5 +1,7 @@
 "use client";
 
+import { SpellingChip } from "@/components/shared/spelling-chip";
+
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -134,6 +136,7 @@ export default function CalendarPage() {
               </div>
               <div className="space-y-1">
                 {entries.map((e) => {
+                  if (e.spellingDate) return <SpellingChip key={e._id} date={e.spellingDate} score={e.spellingScore} />;
                   const rgb = hexToRgb(e.subjectColor);
 
                   // No authored lesson yet (e.g. months beyond the current

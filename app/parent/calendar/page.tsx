@@ -1,5 +1,7 @@
 "use client";
 
+import { SpellingChip } from "@/components/shared/spelling-chip";
+
 import { useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -42,6 +44,8 @@ const MONTHS = [
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 type EntryView = {
+  spellingDate?: string;
+  spellingScore?: number | null;
   _id: string;
   date: string;
   slotOrder: number;
@@ -284,6 +288,7 @@ export default function ParentCalendarPage() {
                   </div>
                 ) : (
                   entries.map((e) => {
+                    if (e.spellingDate) return <SpellingChip key={e._id} date={e.spellingDate} score={e.spellingScore} />;
                     const rgb = hexToRgb(e.subjectColor);
                     const droppable = isDropTarget(e);
                     const dragging = dragEntry?._id === e._id;

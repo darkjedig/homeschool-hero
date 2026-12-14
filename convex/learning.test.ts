@@ -7,7 +7,13 @@ import { convexTest } from "convex-test";
 import { test, expect, vi } from "vitest";
 import { api } from "./_generated/api";
 import schema from "./schema";
-import { packs, markSpelling } from "../lib/spelling";
+import {
+  packs,
+  markSpelling,
+  spellingIndex,
+  spellingSet,
+  spellingFridays,
+} from "../lib/spelling";
 import { gradeBook, grade } from "../lib/grades";
 import { markTest } from "./lib/assessment";
 import { planRecovery } from "./lib/recovery";
@@ -114,9 +120,40 @@ test("report weights each assessment once and never assigns a missing grade", ()
   expect(grade(book.average!)).toBe("B");
   expect(book.review.length).toBe(1);
 });
+const schoolYear = {
+  name: "2026–27",
+  startDate: "2026-08-25",
+  endDate: "2027-07-28",
+  weekdays: [1, 2, 3, 4, 5],
+  rotation: [],
+  createdAt: 1,
+  updatedAt: 1,
+  holidays: [
+    { name: "Winter", start: "2026-12-22", end: "2027-01-02" },
+    { name: "Spring", start: "2027-03-30", end: "2027-04-03" },
+  ],
+};
+
+test("every teaching Friday gets one distinct ten-word spelling quiz", () => {
+  const dates = spellingFridays(schoolYear);
+  expect(dates.slice(0, 3)).toEqual(["2026-12-18", "2027-01-08", "2027-01-15"]);
+  expect(dates[dates.length-1]).toBe("2027-07-23");
+  expect(dates).not.toContain("2027-04-02");
+  expect(dates).toHaveLength(29);
+  const sets = dates.map((date) => {
+    expect(new Date(date).getUTCDay()).toBe(5);
+    const words = spellingSet(spellingIndex(date))[1].map(([w]) => w);
+    expect(new Set(words).size).toBe(10);
+    expect(markSpelling(spellingIndex(date), words).score).toBe(10);
+    return words.sort().join(",");
+  });
+  expect(new Set(sets).size).toBe(dates.length);
+});
+
 test("spelling is student-only, marked on the server and shared with the household parent", async () => {
   const t = convexTest(schema, import.meta.glob("./**/*.ts"));
   const actors = await t.run(async (ctx) => {
+    await ctx.db.insert("schoolYear", schoolYear);
     const ids = [];
     for (const role of ["student", "parent"] as const) {
       const userId = await ctx.db.insert("users", {});
@@ -141,20 +178,67 @@ test("spelling is student-only, marked on the server and shared with the househo
     t.withIdentity({ subject: id + "|session" }),
   );
   const answers = packs[0][1].map(([w]) => w.toUpperCase());
-  expect(markSpelling(0, answers).score).toBe(6);
+  const friday = "2026-12-18";
+  const now = Date.parse(friday);
+  const month = await parent.query(api.calendar.getMonth, {
+    year: 2026,
+    month: 11,
+  });
+  expect(
+    Object.values(month.days)
+      .flat()
+      .map((e) => e.spellingDate),
+  ).toEqual([friday]);
+  expect(
+    (await student.query(api.calendar.getWeek, { now })).days[friday][0]
+      .completed,
+  ).toBe(false);
+  expect(markSpelling(0, answers).score).toBe(10);
+  await expect(
+    student.mutation(api.progress.submitSpelling, {
+      friday,
+      answers: answers.slice(0, 6),
+    }),
+  ).rejects.toThrow();
+  for (const date of ["2026-12-17", "2026-12-25", "2026-12-11"])
+    await expect(
+      student.mutation(api.progress.submitSpelling, { friday: date, answers }),
+    ).rejects.toThrow();
   expect(() => markSpelling(0, [])).toThrow();
   answers[1] = "oops";
   await expect(
-    parent.mutation(api.progress.submitSpelling, { pack: 0, answers }),
+    parent.mutation(api.progress.submitSpelling, { friday, answers }),
   ).rejects.toThrow();
   expect(
-    (await student.mutation(api.progress.submitSpelling, { pack: 0, answers }))
+    (await student.mutation(api.progress.submitSpelling, { friday, answers }))
       .score,
-  ).toBe(5);
+  ).toBe(9);
+  await student.mutation(api.progress.submitSpelling, {
+    friday,
+    answers: answers.map(() => "wrong"),
+  });
+  await student.mutation(api.progress.submitSpelling, {
+    friday: "2027-01-08",
+    answers: packs[1][1].map(([w]) => w),
+  });
+  for (const actor of [student, parent]) {
+    const [entry] = await actor.query(api.calendar.getToday, { now });
+    expect(entry).toMatchObject({
+      completed: true,
+      spellingScore: 9,
+      spellingDate: friday,
+    });
+  }
+  expect(
+    await student.query(api.dashboard.studentOverview, { now }),
+  ).toMatchObject({ weeklyDone: 1, weeklyPlanned: 1 });
   const range = { start: "2020-01-01", end: "2099-01-01" };
   expect(await t.query(api.progress.report, range)).toBeNull();
   const report = await parent.query(api.progress.report, range);
-  expect(report && !report.limited && report.marks[0].percentage).toBe(83);
+  expect(report && !report.limited && gradeBook(report.marks)).toMatchObject({
+    count: 2,
+    average: 95,
+  });
 });
 
 test("winter media, experiments and quiz keys", () => {

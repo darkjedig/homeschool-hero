@@ -1,3 +1,4 @@
+import { spellingSchedule } from "./lib/spellingSchedule";
 import { planRecovery, type Recovery } from "./lib/recovery";
 import { query, mutation, internalMutation } from "./_generated/server";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
@@ -307,6 +308,8 @@ export const seedDefaultYear = mutation({
 });
 
 type EntryView = {
+  spellingDate?: string;
+  spellingScore?: number | null;
   _id: string;
   date: string;
   slotOrder: number;
@@ -328,6 +331,8 @@ async function enrich(
   ctx: QueryCtx,
   entries: Doc<"calendarEntries">[],
   userId: Id<"users"> | null,
+  start: string,
+  end: string,
 ): Promise<EntryView[]> {
   const subjects = await ctx.db
     .query("subjects")
@@ -390,6 +395,32 @@ async function enrich(
       weekIndex: e.weekIndex,
     });
   }
+  for (const { date, score } of await spellingSchedule(
+    ctx,
+    studentId,
+    start,
+    end,
+  )) {
+    out.push({
+      _id: "spelling-" + date,
+      spellingDate: date,
+      spellingScore: score,
+      date,
+      slotOrder: 99,
+      subjectId: "spelling",
+      subjectName: "Spelling",
+      subjectColor: "#2dd4bf",
+      subjectSlug: "english",
+      subjectIcon: "AudioLines",
+      lessonId: null,
+      lessonTitle: "Spelling quiz · 10 words",
+      label: null,
+      completed: score !== null,
+      points: null,
+      progress: score !== null ? 100 : null,
+      weekIndex: entries.find((e) => e.date === date)?.weekIndex ?? 0,
+    });
+  }
   return out.sort((a, b) =>
     a.date === b.date ? a.slotOrder - b.slotOrder : a.date < b.date ? -1 : 1,
   );
@@ -416,7 +447,7 @@ export const getToday = query({
       .query("calendarEntries")
       .withIndex("by_date", (q) => q.eq("date", today))
       .take(20);
-    return await enrich(ctx, entries, userId);
+    return await enrich(ctx, entries, userId, today, today);
   },
 });
 
@@ -440,7 +471,13 @@ export const getWeek = query({
       dates.push(toISO(d));
     }
     const all = await entriesInRange(ctx, dates[0]!, dates[6]!);
-    const enriched = await enrich(ctx, all, userId);
+    const enriched = await enrich(
+      ctx,
+      all,
+      userId,
+      dates[0],
+      dates[dates.length - 1],
+    );
     const byIdDate = new Map<string, EntryView[]>();
     for (const row of enriched) {
       const arr = byIdDate.get(row.date) ?? [];
@@ -469,7 +506,13 @@ export const getMonth = query({
       dates.push(toISO(d));
     }
     const all = await entriesInRange(ctx, dates[0]!, dates[dates.length - 1]!);
-    const enriched = await enrich(ctx, all, userId);
+    const enriched = await enrich(
+      ctx,
+      all,
+      userId,
+      dates[0],
+      dates[dates.length - 1],
+    );
     const days: Record<string, EntryView[]> = {};
     for (const date of dates) days[date] = [];
     for (const row of enriched) {
@@ -903,12 +946,10 @@ async function recover(
     count: plan.missed.length,
     preserved: plan.preserved,
     endDate: plan.endDate,
-    first: plan.updates
-      .slice(0, 6)
-      .map(({ target, source }) => ({
-        date: target.date,
-        title: source.lessonTitle ?? "Lesson",
-      })),
+    first: plan.updates.slice(0, 6).map(({ target, source }) => ({
+      date: target.date,
+      title: source.lessonTitle ?? "Lesson",
+    })),
   };
 }
 export const recoverBreak = mutation({

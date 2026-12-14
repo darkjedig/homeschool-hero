@@ -1,10 +1,16 @@
 "use client";
 import { useState, useEffect, useRef, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { packs, markSpelling } from "@/lib/spelling";
+import { useStableNow } from "@/lib/use-stable-now";
+import {
+  spellingIndex,
+  spellingFridays,
+  spellingSet,
+  markSpelling,
+} from "@/lib/spelling";
 import { CosmoAvatar } from "@/components/shared/cosmo-avatar";
 import { Button } from "@/components/ui/button";
 import { Volume2, AudioLines, Rabbit, Turtle } from "lucide-react";
@@ -19,8 +25,43 @@ export default function SpellingPage() {
 }
 function Spelling() {
   const params = useSearchParams();
-  const initial = Number(params.get("pack"));
-  const [pack, setPack] = useState(packs[initial] ? initial : 0);
+  const year = useQuery(api.calendar.getSchoolYear);
+  const now = new Date(useStableNow());
+  const dates = spellingFridays(year ?? null);
+  const requested = params.get("friday");
+  if (year === undefined) return <p role="status">Loading Friday quizzes…</p>;
+  if (!dates.length)
+    return <p>No Friday quizzes scheduled this school year.</p>;
+  if (requested && !dates.includes(requested))
+    return (
+      <p>
+        This quiz is no longer scheduled.{" "}
+        <Link className="underline" href="/spelling">
+          Choose a Friday
+        </Link>
+      </p>
+    );
+  now.setUTCDate(now.getUTCDate() + 4 - ((now.getUTCDay() + 6) % 7));
+  const friday =
+    requested ??
+    dates.find((d) => d >= now.toISOString().slice(0, 10)) ??
+    dates[dates.length - 1];
+  return <FridayQuiz key={friday} friday={friday} dates={dates} />;
+}
+
+function displayDate(date: string) {
+  return new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function FridayQuiz({ friday, dates }: { friday: string; dates: string[] }) {
+  const router = useRouter();
+  const pack = spellingIndex(friday);
   const [answers, setAnswers] = useState<string[]>([]);
   const [guess, setGuess] = useState("");
   const [slow, setSlow] = useState(false);
@@ -33,7 +74,7 @@ function Spelling() {
   const preview = useQuery(api.userProfiles.getMine)?.role === "parent";
   const submit = useMutation(api.progress.submitSpelling);
   const input = useRef<HTMLInputElement>(null);
-  const [title, words] = packs[pack];
+  const [title, words] = spellingSet(pack);
   const index = answers.length;
   const utterance = useRef<SpeechSynthesisUtterance | null>(null);
   function stop() {
@@ -63,9 +104,8 @@ function Spelling() {
     window.speechSynthesis.speak(u);
     input.current?.focus();
   }
-  function reset(n: number) {
+  function reset() {
     stop();
-    setPack(n);
     setResult(undefined);
     setStarted(false);
     setGuess("");
@@ -89,7 +129,7 @@ function Spelling() {
       setResult(
         preview
           ? markSpelling(pack, all)
-          : await submit({ pack, answers: all }),
+          : await submit({ friday, answers: all }),
       );
     } catch {
       setError(
@@ -112,7 +152,7 @@ function Spelling() {
           <CosmoAvatar className="size-20" />
           <div>
             <p className="text-xs uppercase tracking-widest text-cyan-200">
-              Challenge {pack + 1} / {packs.length}
+              {displayDate(friday)} · 10 words
             </p>
             <h2 className="text-2xl font-bold">{title}</h2>
           </div>
@@ -125,19 +165,21 @@ function Spelling() {
         {!started ? (
           <>
             <p>
-              Listen to six tricky words. Ask for a sentence or slow down my
+              Listen to ten tricky words. Ask for a sentence or slow down my
               voice any time. Use British spelling. Capitals don’t affect your
               score.
             </p>
             <select
-              aria-label="Choose a spelling set"
+              aria-label="Choose a Friday spelling quiz"
               className="w-full rounded-xl bg-slate-800 p-3"
-              value={pack}
-              onChange={(e) => reset(Number(e.target.value))}
+              value={friday}
+              onChange={(e) =>
+                router.push("/spelling?friday=" + e.target.value)
+              }
             >
-              {packs.map(([name], i) => (
-                <option key={name} value={i}>
-                  {i + 1}. {name}
+              {dates.map((date) => (
+                <option key={date} value={date}>
+                  {displayDate(date)} · {spellingSet(spellingIndex(date))[0]}
                 </option>
               ))}
             </select>
@@ -149,7 +191,8 @@ function Spelling() {
         ) : result ? (
           <div className="space-y-4" aria-live="polite">
             <h3 className="text-3xl font-bold">
-              {result.score}/6 · {grade(Math.round((result.score * 100) / 6))}
+              {result.score}/{words.length} ·{" "}
+              {grade(Math.round((result.score * 100) / words.length))}
             </h3>
             {result.results.map((r) => (
               <p
@@ -161,11 +204,15 @@ function Spelling() {
               </p>
             ))}
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => reset(pack)}>
+              <Button variant="outline" onClick={reset}>
                 Try again
               </Button>
-              <Button onClick={() => reset((pack + 1) % packs.length)}>
-                Next set
+              <Button
+                onClick={() =>
+                  router.push(preview ? "/parent/calendar" : "/calendar")
+                }
+              >
+                Back to calendar
               </Button>
             </div>
           </div>
@@ -217,7 +264,7 @@ function Spelling() {
               </Button>
             </div>
             <label className="block" aria-live="polite">
-              Word {index + 1} of 6
+              Word {index + 1} of {words.length}
               <input
                 autoFocus
                 ref={input}
@@ -247,12 +294,16 @@ function Spelling() {
             )}
             {error && <p role="alert">{error}</p>}
             <Button className="w-full py-5" disabled={busy || !guess.trim()}>
-              {busy ? "Saving…" : index === 5 ? "Mark my test" : "Next word"}
+              {busy
+                ? "Saving…"
+                : index === words.length - 1
+                  ? "Mark my test"
+                  : "Next word"}
             </Button>
             <button
               type="button"
               disabled={busy}
-              onClick={() => reset(pack)}
+              onClick={reset}
               className="text-sm text-slate-400"
             >
               Restart set

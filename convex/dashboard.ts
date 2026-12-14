@@ -1,3 +1,4 @@
+import { spellingSchedule } from "./lib/spellingSchedule";
 import { householdStudentUserId, requireParent } from "./authHelpers";
 import { query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
@@ -542,7 +543,9 @@ export const studentOverview = query({
     let weeklyDone = 0;
     for (const id of plannedIds)
       if (completedLessonIds.has(id)) weeklyDone += 1;
-    const weeklyPlanned = plannedIds.size;
+    const spelling = await spellingSchedule(ctx, userId, monday, sunday);
+    weeklyDone += spelling.filter((s) => s.score !== null).length;
+    const weeklyPlanned = plannedIds.size + spelling.length;
     const weeklyGoalPct =
       weeklyPlanned > 0 ? Math.round((weeklyDone / weeklyPlanned) * 100) : 0;
 
